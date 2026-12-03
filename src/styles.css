@@ -995,3 +995,8 @@ body { overflow:hidden; }
 
 .private-media-status{min-width:170px;padding:12px 14px;border-radius:12px;background:#f1f5f9;color:#475569;font-size:12px;font-weight:700}
 :root[data-theme="dark"] .private-media-status{background:#0f172a;color:#cbd5e1}
+
+
+/* Duo edition: calm status for keyset-paginated message history. */
+.older-messages-loading{align-self:center;position:sticky;top:6px;z-index:5;padding:6px 12px;margin:0 auto 5px;border:1px solid #e2e8f0;border-radius:999px;background:#ffffffed;color:#64748b;font-size:11px;font-weight:700;box-shadow:0 3px 12px #0f172a12}
+:root[data-theme="dark"] .older-messages-loading{background:#111a2eee;border-color:#334155;color:#cbd5e1}
