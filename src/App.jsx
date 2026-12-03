@@ -179,7 +179,7 @@ function RegisterWizard({ onSwitch }) {
         <label>{t('email')}<input type="email" value={email} onChange={e => setEmail(e.target.value)} required autoComplete="email" /></label>
         <label>{t('password')}<input type="password" value={password} onChange={e => setPassword(e.target.value)} minLength="8" required autoComplete="new-password" /></label>
         <label>Partner Invite Code <span className="optional">(owner account: leave empty)</span>
-          <input value={inviteCode} onChange={e => setInviteCode(e.target.value.toUpperCase().replace(/[^A-F0-9DUO-]/g, '').slice(0, 32))} autoCapitalize="characters" autoCorrect="off" spellCheck={false} placeholder="DUO-ABCD-1234-5678-90AB-CDEF-1234" />
+          <input value={inviteCode} onChange={e => setInviteCode(e.target.value.toUpperCase().replace(/[^A-F0-9DUO-]/g, '').slice(0, 33))} autoCapitalize="characters" autoCorrect="off" spellCheck={false} placeholder="DUO-ABCD-1234-5678-90AB-CDEF-1234" />
         </label>
         {error && <div className="error">{error}</div>}
         <button className="primary" disabled={busy}>{busy ? t('pleaseWait') : 'Create private account'}</button>
@@ -1235,16 +1235,6 @@ function StatusComposer({ me, onClose }) {
         <VideoEditor src={preview} initial={edit} onCancel={() => setEditing(false)} onDone={r => { setEdit(r); setEditing(false); }} />
       )}
     </div>
-  );
-}
-
-function AdminTabBar({ view, setView }) {
-  const { t } = usePrefs();
-  return (
-    <nav className="tab-bar">
-      <button className={view === 'chats' ? 'active' : ''} onClick={() => setView('chats')}><MessagesSquare size={20} /><span>{t('chatsTab')}</span></button>
-      <button className={view === 'admin' ? 'active' : ''} onClick={() => setView('admin')}><LayoutGrid size={20} /><span>{t('adminTab')}</span></button>
-    </nav>
   );
 }
 
