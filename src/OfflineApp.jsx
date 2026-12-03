@@ -25,7 +25,7 @@ export default function OfflineApp(){
  useEffect(()=>()=>{Object.values(urls).forEach(URL.revokeObjectURL);clearInterval(timer.current)},[]);
  useEffect(()=>{if(toast){const t=setTimeout(()=>setToast(''),2400);return()=>clearTimeout(t)}},[toast]);
  useEffect(()=>{if(screen==='chat'&&listRef.current)listRef.current.scrollTop=listRef.current.scrollHeight},[messages,screen]);
- const close=()=>{if(menu){setMenu('');return}if(panel){setPanel('');return}if(search){setSearch(false);setQuery('');return}if(screen!=='home')setScreen('home')};
+ const close=()=>{if(menu){setMenu('');return}if(panel){setPanel('');return}if(search){setSearch(false);setQuery('');return}if(screen==='profile')setScreen('settings');else if(screen!=='home')setScreen('home')};
  useBackHandler(screen!=='home'||panel||search||menu?close:null);
  const filtered=useMemo(()=>messages.filter(m=>!query||((m.text||'')+' '+(m.fileName||'')).toLowerCase().includes(query.toLowerCase())),[messages,query]);
  const last=messages[messages.length-1];
@@ -76,6 +76,7 @@ export default function OfflineApp(){
     <div className="ol-profile-big">✦</div><label>आपका नाम<input value={draftProfile.name} maxLength={40} onChange={e=>setDraftProfile(v=>({...v,name:e.target.value}))}/></label><label>जानकारी<input value={draftProfile.about} maxLength={80} onChange={e=>setDraftProfile(v=>({...v,about:e.target.value}))}/></label><button className="ol-primary" onClick={()=>{setProfile({...draftProfile,name:draftProfile.name.trim()||'Aditya'});setScreen('settings');setToast('प्रोफ़ाइल सेव हो गई')}}>परिवर्तन सेव करें</button>
    </>}
   </section>
+  {toast&&<div className="ol-toast">{toast}</div>}
  </main>;
  return <main className={'offline-app '+prefs.theme}>
   <header className="ol-home-head"><div className="ol-brand"><i><MessageCircle/></i><span><b>School Chat</b><small>आपकी निजी जगह</small></span></div><button className="ol-icon" onClick={()=>setScreen('settings')}><Settings/></button></header>
