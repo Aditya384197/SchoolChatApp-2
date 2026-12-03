@@ -248,6 +248,28 @@ function CompleteProfileScreen({ me }) {
   );
 }
 
+function MessageText({ text }) {
+  const parts = String(text || '').split(/(https?:\/\/[^\s<]+)/g);
+  return (
+    <div className="message-text">
+      {parts.map((part, index) => {
+        if (!/^https?:\/\//i.test(part)) return <React.Fragment key={index}>{part}</React.Fragment>;
+        const cleanUrl = part.replace(/[),.!?]+$/, '');
+        const suffix = part.slice(cleanUrl.length);
+        const isReel = /(^|\.)instagram\.com\/(reel|reels|p)\//i.test(cleanUrl);
+        return (
+          <React.Fragment key={index}>
+            <a className={isReel ? 'message-link reel-link' : 'message-link'} href={cleanUrl}
+              target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}>
+              {isReel ? '▶ Instagram Reel' : cleanUrl}
+            </a>{suffix}
+          </React.Fragment>
+        );
+      })}
+    </div>
+  );
+}
+
 function MessageBubble({ me, message, chatId, onSeen, onLongPress, selectionMode, selected, onToggleSelect, onOpenMedia, onGoPrivacy }) {
   const mine=message.senderId===me.uid, pressTimer=useRef(null);
   function start(){if(!selectionMode) pressTimer.current=setTimeout(()=>onLongPress(message),500)} function stop(){clearTimeout(pressTimer.current)}
@@ -276,7 +298,8 @@ function MessageBubble({ me, message, chatId, onSeen, onLongPress, selectionMode
     {attachmentType==='image' && attachmentUrl && <ChatImage url={attachmentUrl} alt={message.text||'Image'} onOpen={e=>openMedia(e,'image')}/>}
     {attachmentType==='video' && attachmentUrl && <VideoThumb url={attachmentUrl} onOpen={e=>openMedia(e,'video')}/>}
     {attachmentType==='file' && attachmentUrl && <a className="message-file" href={attachmentUrl} target="_blank" rel="noopener noreferrer" onClick={e=>e.stopPropagation()}>📎 <span>{message.fileName||'File'}</span></a>}
-    {message.text&&<div>{message.text}</div>}
+    {attachmentType==='audio' && attachmentUrl && <audio className="message-audio" src={attachmentUrl} controls preload="metadata" onClick={e=>e.stopPropagation()} />}
+    {message.text&&<MessageText text={message.text} />}
     <div className="message-meta"><span>{message.createdAt?new Date(message.createdAt).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}):'…'}</span>{mine&&<span className={`ticks ${message.seen?'seen':''}`}>{message.delivered?'✓✓':'✓'}</span>}</div>
   </div>
 }
@@ -284,7 +307,7 @@ function MessageBubble({ me, message, chatId, onSeen, onLongPress, selectionMode
 function MessageInfo({message,me,onClose}){
   const {t}=usePrefs(); const fmt=ts=>ts?new Date(ts).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'}):t('notAvailable');
   const attachmentUrl=message.fileUrl||message.imageUrl||''; const type=message.type||(message.imageUrl?'image':'text');
-  return <div className="info-overlay" onClick={onClose}><aside className="message-info" onClick={e=>e.stopPropagation()}><PanelHeader title={t('messageInfo')} onBack={onClose}/><div className="info-message-preview">{type==='image'&&attachmentUrl&&<img src={attachmentUrl} alt=""/>}{type==='video'&&attachmentUrl&&<video src={attachmentUrl} controls playsInline preload="metadata"/>}{type==='file'&&attachmentUrl&&<a className="message-file" href={attachmentUrl} target="_blank" rel="noopener noreferrer">📎 <span>{message.fileName||'File'}</span></a>}{message.text&&<p>{message.text}</p>}<small>{fmt(message.createdAt)}</small></div><div className="info-list"><div><b>{message.senderId===me.uid?t('sent'):t('received')}</b><span>{fmt(message.createdAt)}</span></div><div><b>{t('delivered')}</b><span>{fmt(message.deliveredAt)}</span></div><div><b>{t('seen')}</b><span>{fmt(message.seenAt)}</span></div></div></aside></div>
+  return <div className="info-overlay" onClick={onClose}><aside className="message-info" onClick={e=>e.stopPropagation()}><PanelHeader title={t('messageInfo')} onBack={onClose}/><div className="info-message-preview">{type==='image'&&attachmentUrl&&<img src={attachmentUrl} alt=""/>}{type==='video'&&attachmentUrl&&<video src={attachmentUrl} controls playsInline preload="metadata"/>}{type==='file'&&attachmentUrl&&<a className="message-file" href={attachmentUrl} target="_blank" rel="noopener noreferrer">📎 <span>{message.fileName||'File'}</span></a>}{type==='audio'&&attachmentUrl&&<audio className="message-audio" src={attachmentUrl} controls preload="metadata" />}{message.text&&<MessageText text={message.text} />}<small>{fmt(message.createdAt)}</small></div><div className="info-list"><div><b>{message.senderId===me.uid?t('sent'):t('received')}</b><span>{fmt(message.createdAt)}</span></div><div><b>{t('delivered')}</b><span>{fmt(message.deliveredAt)}</span></div><div><b>{t('seen')}</b><span>{fmt(message.seenAt)}</span></div></div></aside></div>
 }
 
 function BulkDeleteSheet({ canDeleteForEveryone, onClose, onDeleteForMe, onDeleteForEveryone }) {
@@ -364,7 +387,85 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
   const typingTimer = useRef(null);
   const typingActive = useRef(false);
   const fileInputRef = useRef(null);
+  const [recording, setRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const recorderRef = useRef(null);
+  const recordStreamRef = useRef(null);
+  const recordChunksRef = useRef([]);
+  const recordTimerRef = useRef(null);
   const selectionMode = selectedIds.size > 0;
+
+  async function toggleVoiceRecording() {
+    if (recording) {
+      try { recorderRef.current?.stop(); } catch {}
+      clearInterval(recordTimerRef.current);
+      setRecording(false);
+      return;
+    }
+    try {
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+        throw new Error('इस Android WebView में voice recording उपलब्ध नहीं है।');
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false,
+      });
+      recordStreamRef.current = stream;
+      recordChunksRef.current = [];
+      const candidates = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'];
+      const mimeType = candidates.find(type => MediaRecorder.isTypeSupported?.(type)) || '';
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      recorderRef.current = recorder;
+      recorder.ondataavailable = event => {
+        if (event.data?.size) recordChunksRef.current.push(event.data);
+      };
+      recorder.onerror = () => {
+        setImageError('Voice recording में समस्या आई। फिर कोशिश करें।');
+        try { recorder.stop(); } catch {}
+      };
+      recorder.onstop = () => {
+        const blob = new Blob(recordChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        recordStreamRef.current?.getTracks?.().forEach(track => track.stop());
+        recordStreamRef.current = null;
+        recorderRef.current = null;
+        if (blob.size > 0 && blob.size <= 15 * 1024 * 1024) {
+          const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm';
+          const file = new File([blob], \`voice-note-\${Date.now()}.\${ext}\`, { type: blob.type || 'audio/webm' });
+          if (attachmentPreview) URL.revokeObjectURL(attachmentPreview);
+          setAttachmentFile(file);
+          setAttachmentKind('audio');
+          setAttachmentPreview(URL.createObjectURL(file));
+          setImageError('');
+        } else if (blob.size > 15 * 1024 * 1024) {
+          setImageError('Voice note 15 MB से बड़ी हो गई। छोटी recording भेजें।');
+        }
+      };
+      recorder.start(250);
+      setRecordSeconds(0);
+      setRecording(true);
+      recordTimerRef.current = setInterval(() => {
+        setRecordSeconds(seconds => {
+          if (seconds >= 119) {
+            try { recorderRef.current?.stop(); } catch {}
+            clearInterval(recordTimerRef.current);
+            setRecording(false);
+            return 120;
+          }
+          return seconds + 1;
+        });
+      }, 1000);
+    } catch (error) {
+      recordStreamRef.current?.getTracks?.().forEach(track => track.stop());
+      recordStreamRef.current = null;
+      setImageError(error?.message || 'Microphone permission नहीं मिली।');
+    }
+  }
+
+  useEffect(() => () => {
+    clearInterval(recordTimerRef.current);
+    try { if (recorderRef.current?.state !== 'inactive') recorderRef.current?.stop(); } catch {}
+    recordStreamRef.current?.getTracks?.().forEach(track => track.stop());
+  }, []);
 
   function clearSelection() { setSelectedIds(new Set()); }
   useBackHandler(selectionMode ? clearSelection : onBack);
@@ -446,7 +547,7 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
     if (attachmentPreview) URL.revokeObjectURL(attachmentPreview);
     setAttachmentFile(file);
     setAttachmentKind(kind);
-    setAttachmentPreview(kind === 'image' || kind === 'video' ? URL.createObjectURL(file) : '');
+    setAttachmentPreview(kind === 'image' || kind === 'video' || kind === 'audio' ? URL.createObjectURL(file) : '');
   }
 
   function clearChatAttachment() {
@@ -503,7 +604,7 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
         setUploadPct(null);
         setAttachmentFile(file);
         setAttachmentKind(kind);
-        setAttachmentPreview(kind === 'image' || kind === 'video' ? URL.createObjectURL(file) : '');
+        setAttachmentPreview(kind === 'image' || kind === 'video' || kind === 'audio' ? URL.createObjectURL(file) : '');
         return;
       }
     } else if (lockOn) {
@@ -635,11 +736,13 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
         {otherTyping && <div className="typing-bubble"><span></span><span></span><span></span></div>}
       </div>
       {imageError && <div className="error chat-image-error">{imageError}</div>}
+      {recording && <div className="voice-recording-indicator"><span className="voice-recording-dot" /> Recording voice note · {Math.floor(recordSeconds / 60)}:{String(recordSeconds % 60).padStart(2, '0')} <button type="button" onClick={toggleVoiceRecording}>Stop</button></div>}
       {sending && uploadPct !== null && <div className="upload-progress"><span style={{ width: `${Math.round(uploadPct * 100)}%` }} /><small>{t('uploading')} {Math.round(uploadPct * 100)}%</small></div>}
       {attachmentFile && (
         <div className="chat-attachment-preview">
           {attachmentKind === 'image' && attachmentPreview && <img src={attachmentPreview} alt="" />}
           {attachmentKind === 'video' && attachmentPreview && <video src={attachmentPreview} muted playsInline />}
+          {attachmentKind === 'audio' && attachmentPreview && <audio src={attachmentPreview} controls />}
           {attachmentKind === 'file' && <div className="attachment-file-preview">📎 <b>{attachmentFile.name}</b><small>{Math.ceil(attachmentFile.size / 1024)} KB</small></div>}
           <input value={text} onChange={e=>setText(e.target.value)} placeholder={t('imageCaption')} />
           <button type="button" className="icon" onClick={clearChatAttachment} title="Remove"><X size={18} /></button>
@@ -647,11 +750,12 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
       )}
       <form className="composer" onSubmit={submit}>
         <button type="button" className="icon attach-btn" onClick={() => setImageSourceOpen(true)} title="Attach" disabled={sending}><ImagePlus size={21} /></button>
-        <button type="button" className={`icon lock-toggle-btn ${lockOn ? 'active' : ''}`} onClick={() => setLockOn(v => !v)} disabled={sending} title={lockOn ? t('lockToggleOff') : t('lockToggleOn')}><Lock size={19} /></button>
-        <input ref={inputRef} value={text} onChange={e => handleTyping(e.target.value)} placeholder={t('messagePlaceholder')} />
-        <button className="send" disabled={sending} onMouseDown={e => e.preventDefault()}><Send size={20} /></button>
+        <button type="button" className={`icon lock-toggle-btn ${lockOn ? 'active' : ''}`} onClick={() => setLockOn(v => !v)} disabled={sending || recording} title={lockOn ? t('lockToggleOff') : t('lockToggleOn')}><Lock size={19} /></button>
+        <input ref={inputRef} value={text} onChange={e => handleTyping(e.target.value)} placeholder={recording ? 'Recording voice note…' : t('messagePlaceholder')} disabled={recording} />
+        <button type="button" className={`icon voice-note-btn ${recording ? 'recording' : ''}`} disabled={sending} onClick={toggleVoiceRecording} title={recording ? 'Stop recording' : 'Record voice note'}>{recording ? <MicOff size={20} /> : <Mic size={20} />}</button>
+        <button className="send" disabled={sending || recording} onMouseDown={e => e.preventDefault()}><Send size={20} /></button>
       </form>
-      <input ref={galleryRef} type="file" hidden accept="image/*,video/*" onChange={pickChatAttachment}/><input ref={cameraRef} type="file" hidden accept="image/*" capture="environment" onChange={pickChatAttachment}/><input ref={fileInputRef} type="file" hidden accept="image/*,video/*,application/pdf,application/octet-stream,.pdf,.bin" onChange={pickChatAttachment}/>
+      <input ref={galleryRef} type="file" hidden accept="image/*,video/*,audio/*" onChange={pickChatAttachment}/><input ref={cameraRef} type="file" hidden accept="image/*" capture="environment" onChange={pickChatAttachment}/><input ref={fileInputRef} type="file" hidden accept="image/*,video/*,audio/*,application/pdf,application/octet-stream,.pdf,.bin" onChange={pickChatAttachment}/>
       {imageSourceOpen&&<div className="source-overlay" onClick={()=>setImageSourceOpen(false)}><div className="source-card" onClick={e=>e.stopPropagation()}><b>Attach file</b><button onClick={()=>{setImageSourceOpen(false);cameraRef.current?.click()}}><Camera/>Camera</button><button onClick={()=>{setImageSourceOpen(false);galleryRef.current?.click()}}><ImageIcon/>Gallery</button><button onClick={()=>{setImageSourceOpen(false);fileInputRef.current?.click()}}><FileIcon/>Files</button><button className="cancel" onClick={()=>setImageSourceOpen(false)}>Cancel</button></div></div>}
       {!nearBottom&&<button className="scroll-bottom" onClick={scrollBottom}><ArrowLeft size={17} style={{transform:'rotate(-90deg)'}}/></button>}
       {infoMessage&&<MessageInfo message={infoMessage} me={me} onClose={()=>setInfoMessage(null)}/>}
