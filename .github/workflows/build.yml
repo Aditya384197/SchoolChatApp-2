@@ -148,11 +148,11 @@ jobs:
               '}\n', encoding='utf-8')
 
           def patch_named_style(text, style_name, items):
-              for m in re.finditer(r'<style\\s+name="' + re.escape(style_name) + r'"[^>]*>.*?</style>', text, flags=re.S):
+              for m in re.finditer(r'<style\s+name="' + re.escape(style_name) + r'"[^>]*>.*?</style>', text, flags=re.S):
                   block = m.group(0)
                   new_block = block
                   for name, value in items.items():
-                      pattern = rf'<item\\s+name="android:{re.escape(name)}">.*?</item>'
+                      pattern = rf'<item\s+name="android:{re.escape(name)}">.*?</item>'
                       replacement = f'<item name="android:{name}">{value}</item>'
                       if re.search(pattern, new_block, flags=re.S):
                           new_block = re.sub(pattern, replacement, new_block, count=1, flags=re.S)
@@ -231,11 +231,11 @@ jobs:
           import re
           from pathlib import Path
           def patch(text):
-              for m in re.finditer(r'<style\\b[^>]*>.*?</style>', text, flags=re.S):
+              for m in re.finditer(r'<style\b[^>]*>.*?</style>', text, flags=re.S):
                   block=m.group(0)
                   if 'Theme.SplashScreen' not in block: continue
                   for name,value in [('windowSplashScreenBackground','#0F6FE8'),('windowSplashScreenAnimatedIcon','@mipmap/ic_launcher_foreground')]:
-                      pat=rf'<item\\s+name="{re.escape(name)}">.*?</item>'
+                      pat=rf'<item\s+name="{re.escape(name)}">.*?</item>'
                       rep=f'<item name="{name}">{value}</item>'
                       if re.search(pat,block,flags=re.S): block=re.sub(pat,rep,block,count=1,flags=re.S)
                       else: block=block.replace('</style>',f'        {rep}\n</style>',1)
@@ -267,7 +267,25 @@ jobs:
         working-directory: android
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          for attempt in 1 2 3; do
+            echo "Gradle build attempt ${attempt}/3"
+            set +e
+            ./gradlew assembleDebug --no-daemon --max-workers=2 --console=plain 2>&1 | tee /tmp/gradle-build.log
+            build_status=${PIPESTATUS[0]}
+            set -e
+            if [ "${build_status}" -eq 0 ]; then
+              exit 0
+            fi
+            if ! grep -Eqi 'status code 429|Too Many Requests|HTTP 429' /tmp/gradle-build.log; then
+              exit "${build_status}"
+            fi
+            if [ "${attempt}" -eq 3 ]; then
+              exit "${build_status}"
+            fi
+            delay=$((attempt * 20))
+            echo "Maven Central rate limit detected; retrying in ${delay}s."
+            sleep "${delay}"
+          done
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
