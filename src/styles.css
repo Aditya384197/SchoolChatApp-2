@@ -976,3 +976,18 @@ body { overflow:hidden; }
   color: inherit; background: rgba(15,23,42,.08); z-index: 3;
 }
 :root[data-theme="dark"] .pin-back-button { background: rgba(255,255,255,.10); color: #f1f5f9; }
+
+
+/* Duo edition: readable shared links and compact voice-note controls. */
+.message-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.message-link{color:#075db8;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
+.reel-link{display:inline-flex;align-items:center;gap:6px;margin:2px 0;padding:7px 11px;border-radius:10px;background:#fce7f3;color:#9d174d;font-weight:800;text-decoration:none}
+.message-audio{display:block;width:min(270px,66vw);max-width:100%;height:42px;margin:4px 0}
+.chat-attachment-preview audio{width:min(250px,60vw);max-width:100%}
+.voice-recording-indicator{display:flex;align-items:center;gap:8px;padding:8px 14px;background:#fff1f2;color:#9f1239;font-size:13px;font-weight:700}
+.voice-recording-dot{width:9px;height:9px;border-radius:50%;background:#e11d48;animation:voiceRecordPulse 1s infinite}
+.voice-recording-indicator button{margin-left:auto;padding:6px 12px;border-radius:9px;background:#e11d48;color:#fff;font-weight:700}
+.voice-note-btn.recording{color:#e11d48;background:#ffe4e6}
+@keyframes voiceRecordPulse{50%{opacity:.35;transform:scale(.82)}}
+:root[data-theme="dark"] .reel-link{background:#4a1d35;color:#fbcfe8}
+:root[data-theme="dark"] .message-link{color:#93c5fd}
