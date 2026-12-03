@@ -991,3 +991,7 @@ body { overflow:hidden; }
 @keyframes voiceRecordPulse{50%{opacity:.35;transform:scale(.82)}}
 :root[data-theme="dark"] .reel-link{background:#4a1d35;color:#fbcfe8}
 :root[data-theme="dark"] .message-link{color:#93c5fd}
+
+
+.private-media-status{min-width:170px;padding:12px 14px;border-radius:12px;background:#f1f5f9;color:#475569;font-size:12px;font-weight:700}
+:root[data-theme="dark"] .private-media-status{background:#0f172a;color:#cbd5e1}
