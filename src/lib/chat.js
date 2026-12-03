@@ -39,7 +39,7 @@ export async function sendMessage(chatId, senderId, receiverId, text = '', optio
   const type = options.type || 'text';
   const imageUrl = options.imageUrl || '';
   const fileUrl = options.fileUrl || imageUrl || '';
-  const attachmentType = ['image', 'video', 'file'].includes(type) ? type : (fileUrl ? 'image' : 'text');
+  const attachmentType = ['image', 'video', 'audio', 'file'].includes(type) ? type : (fileUrl ? 'image' : 'text');
   const locked = type === 'locked';
 
   if (locked && !options.lock) return null;
@@ -66,7 +66,7 @@ export async function sendMessage(chatId, senderId, receiverId, text = '', optio
   };
   const preview = locked
     ? '🔒 Locked message'
-    : (clean || (attachmentType === 'image' ? '📷 Image' : attachmentType === 'video' ? '🎥 Video' : attachmentType === 'file' ? `📎 ${options.fileName || 'File'}` : ''));
+    : (clean || (attachmentType === 'image' ? '📷 Image' : attachmentType === 'video' ? '🎥 Video' : attachmentType === 'audio' ? '🎙️ Voice note' : attachmentType === 'file' ? `📎 ${options.fileName || 'File'}` : ''));
 
   await update(ref(db), {
     [`chats/${chatId}/messages/${messageId}`]: msg,
