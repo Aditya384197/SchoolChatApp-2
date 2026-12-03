@@ -20,7 +20,7 @@ School Chat is now configured as a private, one-to-one messenger for **exactly t
 - The current attachment uploader still uses anonymous Catbox links. Anyone who obtains one of those URLs may be able to open the uploaded file, and the app cannot delete the remote Catbox object. Do not use those uploads for sensitive/private photos or documents until private media storage is migrated.
 - Voice calling currently uses public STUN servers only. Some mobile networks may need a TURN relay; call success must be checked between two real devices.
 - Notifications are local while the app is running. Reliable notifications after the app is force-stopped still need a push-notification backend.
-- The optional Privacy Password / locked-message system is a separate encrypted feature. Ordinary chat messages are not end-to-end encrypted.
+- The optional Privacy Password / locked-message system remains separate. Ordinary text messages are not end-to-end encrypted. New media is encrypted at rest on the client with a shared key protected by the two-member database rules.
 
 ## First-time setup
 
