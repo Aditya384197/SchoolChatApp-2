@@ -1,11 +1,52 @@
 import { Capacitor } from '@capacitor/core';
 import { registerPlugin } from '@capacitor/core';
+import { get, ref, runTransaction } from 'firebase/database';
+import { db } from '../firebase';
 
 const CatboxUploader = registerPlugin('CatboxUploader');
 
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 export const MAX_STATUS_MEDIA_BYTES = MAX_UPLOAD_BYTES;
 export const MAX_CHAT_MEDIA_BYTES = MAX_UPLOAD_BYTES;
+
+let duoMediaKeyPromise = null;
+
+function bytesToBase64(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+
+function base64ToBytes(value) {
+  const binary = atob(String(value || ''));
+  return Uint8Array.from(binary, character => character.charCodeAt(0));
+}
+
+// The random 256-bit key is readable only by the two members under the
+// Realtime Database rules. Catbox receives ciphertext, never the original
+// image/video/audio bytes. This protects public file URLs, but is not E2EE:
+// the Firebase project owner can still access the key and database.
+async function getDuoMediaKeyBytes() {
+  if (duoMediaKeyPromise) return duoMediaKeyPromise;
+  duoMediaKeyPromise = (async () => {
+    const keyRef = ref(db, 'config/mediaKey');
+    let snapshot = await get(keyRef);
+    if (!snapshot.exists()) {
+      const candidate = bytesToBase64(crypto.getRandomValues(new Uint8Array(32)));
+      const transaction = await runTransaction(keyRef, current => current || candidate);
+      snapshot = transaction.snapshot;
+    }
+    const raw = base64ToBytes(snapshot.val());
+    if (raw.length !== 32) throw new Error('Private media key is invalid. Ask the owner to repair the private chat setup.');
+    return raw;
+  })();
+  try {
+    return await duoMediaKeyPromise;
+  } catch (error) {
+    duoMediaKeyPromise = null;
+    throw error;
+  }
+}
 
 function extensionOf(name = '') {
   const m = String(name).toLowerCase().match(/\.([a-z0-9]{1,10})$/);
@@ -126,7 +167,31 @@ export async function uploadFileToCatbox(file, onProgress) {
 }
 
 export async function uploadChatMedia(_uid, _chatId, _messageId, file, onProgress) {
-  return uploadFileToCatbox(file, onProgress);
+  if (!file) throw new Error('Please choose a file.');
+  const prepared = await compressImage(file);
+  if (prepared.size + 16 > MAX_UPLOAD_BYTES) throw new Error('File is larger than 15 MB.');
+  const keyBytes = await getDuoMediaKeyBytes();
+  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, await prepared.arrayBuffer());
+  const encryptedFile = new File([encrypted], `private-${Date.now()}.bin`, { type: 'application/octet-stream' });
+  const uploaded = await uploadFileToCatbox(encryptedFile, onProgress);
+  return {
+    url: uploaded.url,
+    file: prepared,
+    size: prepared.size,
+    kind: getAttachmentKind(prepared),
+    mediaIv: bytesToBase64(iv),
+  };
+}
+
+export async function downloadPrivateMedia(url, mediaIv, mimeType = 'application/octet-stream') {
+  if (!mediaIv) throw new Error('The private media key is missing from this message.');
+  const encryptedBytes = await downloadBytes(url);
+  const keyBytes = await getDuoMediaKeyBytes();
+  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['decrypt']);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: base64ToBytes(mediaIv) }, key, encryptedBytes);
+  return new Blob([plain], { type: mimeType || 'application/octet-stream' });
 }
 
 // Kept as compatibility aliases for the current app code and older callers.
