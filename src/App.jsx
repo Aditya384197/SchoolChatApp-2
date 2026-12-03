@@ -1184,8 +1184,14 @@ function AppShell({ me, profile }) {
       setChatLoadError('');
       const latest = list[list.length - 1];
       if (!first && latest?.receiverId === me.uid && !latest.seen && notificationsReady && document.visibilityState !== 'visible') {
-        const body = latest.text || (latest.type === 'video' ? '🎥 Video' : latest.type === 'file' ? `📎 ${latest.fileName || 'File'}` : latest.type === 'locked' ? '🔒 Locked message' : '📷 Image');
-        showMessageNotification({ title: peerProfile?.name || 'Private chat', body, id: Date.now() % 2147483647, extra: { type: 'message', senderId: peerUid, chatId } }).catch(() => {});
+        // Keep lock-screen notifications private; never expose message text,
+        // attachment names, sender identity or media details.
+        showMessageNotification({
+          title: 'School Chat',
+          body: 'You have a new private message.',
+          id: Date.now() % 2147483647,
+          extra: { type: 'message', senderId: peerUid, chatId },
+        }).catch(() => {});
       }
       first = false;
     }, () => setChatLoadError('Messages अभी लोड नहीं हो पाए। Internet connection जाँचें।'));
