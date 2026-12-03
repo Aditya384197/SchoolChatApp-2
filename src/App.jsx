@@ -664,14 +664,21 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
       try {
         const { lock } = await lockPayload({ senderUid: me.uid, recipientUid: user.uid, chatId, messageId, bytes: new TextEncoder().encode(value), kind: 'text' });
         await sendMessage(chatId, me.uid, user.uid, '', { type: 'locked', lock, messageId });
-      } catch {
-        setImageError(t('privacyDecryptFailed'));
+      } catch (error) {
+        setImageError(error?.message || t('privacyDecryptFailed'));
         setText(value);
         setSending(false);
         return;
       }
     } else {
-      sendMessage(chatId, me.uid, user.uid, value).catch(() => {});
+      try {
+        await sendMessage(chatId, me.uid, user.uid, value);
+      } catch (error) {
+        setImageError(error?.message || 'Message नहीं भेजा जा सका। Internet connection जाँचकर फिर कोशिश करें।');
+        setText(value);
+        setSending(false);
+        return;
+      }
     }
     setLockOn(false);
     setSending(false);
