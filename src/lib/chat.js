@@ -13,27 +13,22 @@ import { db } from '../firebase';
 
 export const chatIdFor = (a, b) => [a, b].sort().join('_');
 
-// How many of the most recent messages stay live-synced. Older history isn't
-// fetched at all on open, which is what made opening a long chat feel slow.
 const LIVE_MESSAGE_WINDOW = 80;
 
 export function listenMessages(chatId, callback, onError) {
   const r = query(ref(db, `chats/${chatId}/messages`), limitToLast(LIVE_MESSAGE_WINDOW));
-  return onValue(r, (snap) => {
+  return onValue(r, snap => {
     const data = snap.val() || {};
     const list = Object.entries(data)
-      .map(([id, m]) => ({ id, ...m }))
+      .map(([id, message]) => ({ id, ...message }))
       .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
     callback(list);
-  }, error => {
-    onError?.(error);
-  });
+  }, error => onError?.(error));
 }
 
-export async function ensureChatParticipants(chatId, uid, otherUid) {
-  if (!uid || !otherUid || uid === otherUid) return;
-  await update(ref(db, `chats/${chatId}/participants`), { [uid]: true, [otherUid]: true });
-}
+// The two participants are fixed in config. Client-created participant lists
+// are intentionally no longer used to authorize a conversation.
+export async function ensureChatParticipants() { return true; }
 
 export function createMessageId(chatId) {
   return push(ref(db, `chats/${chatId}/messages`)).key;
@@ -44,17 +39,14 @@ export async function sendMessage(chatId, senderId, receiverId, text = '', optio
   const type = options.type || 'text';
   const imageUrl = options.imageUrl || '';
   const fileUrl = options.fileUrl || imageUrl || '';
-  const attachmentType = type === 'image' || type === 'video' || type === 'file' ? type : (fileUrl ? 'image' : 'text');
-  if (type !== 'locked' && !clean && !fileUrl) return null;
-  if (type === 'locked' && !options.lock) return null;
-  await set(ref(db, `chats/${chatId}/participants`), {
-    [senderId]: true,
-    [receiverId]: true
-  });
+  const attachmentType = ['image', 'video', 'file'].includes(type) ? type : (fileUrl ? 'image' : 'text');
+  const locked = type === 'locked';
+
+  if (locked && !options.lock) return null;
+  if (!locked && !clean && !fileUrl) return null;
 
   const messageId = options.messageId || createMessageId(chatId);
   const createdAt = serverTimestamp();
-  const locked = options.type === 'locked'; // gate on the caller's actual intent, not the derived attachment kind
   const msg = {
     senderId,
     receiverId,
@@ -70,72 +62,59 @@ export async function sendMessage(chatId, senderId, receiverId, text = '', optio
     delivered: false,
     deliveredAt: null,
     seen: false,
-    seenAt: null
+    seenAt: null,
   };
-  const preview = locked ? '🔒 Locked message' : (clean || (attachmentType === 'image' ? '📷 Image' : attachmentType === 'video' ? '🎥 Video' : attachmentType === 'file' ? `📎 ${options.fileName || 'File'}` : ''));
+  const preview = locked
+    ? '🔒 Locked message'
+    : (clean || (attachmentType === 'image' ? '📷 Image' : attachmentType === 'video' ? '🎥 Video' : attachmentType === 'file' ? `📎 ${options.fileName || 'File'}` : ''));
 
-  const writes = {
+  await update(ref(db), {
     [`chats/${chatId}/messages/${messageId}`]: msg,
     [`chats/${chatId}/lastMessage`]: preview,
     [`chats/${chatId}/lastMessageAt`]: createdAt,
     [`chats/${chatId}/lastSenderId`]: senderId,
     [`users/${receiverId}/unread/${chatId}`]: increment(1),
     [`users/${senderId}/unread/${chatId}`]: 0,
-    [`adminMirror/${chatId}/messages/${messageId}`]: msg,
-    [`adminMirror/${chatId}/lastMessage`]: preview,
-    [`adminMirror/${chatId}/lastMessageAt`]: createdAt
-  };
-  await update(ref(db), writes);
+  });
   return messageId;
 }
 
 export async function markDelivered(chatId, messageId) {
-  const patch = { delivered: true, deliveredAt: serverTimestamp() };
-  await update(ref(db, `chats/${chatId}/messages/${messageId}`), patch);
-  await update(ref(db, `adminMirror/${chatId}/messages/${messageId}`), patch);
+  await update(ref(db, `chats/${chatId}/messages/${messageId}`), {
+    delivered: true,
+    deliveredAt: serverTimestamp(),
+  });
 }
 
 export async function markSeen(chatId, messageId) {
-  const patch = { delivered: true, deliveredAt: serverTimestamp(), seen: true, seenAt: serverTimestamp() };
-  await update(ref(db, `chats/${chatId}/messages/${messageId}`), patch);
-  await update(ref(db, `adminMirror/${chatId}/messages/${messageId}`), patch);
+  await update(ref(db, `chats/${chatId}/messages/${messageId}`), {
+    delivered: true,
+    deliveredAt: serverTimestamp(),
+    seen: true,
+    seenAt: serverTimestamp(),
+  });
 }
 
 export async function clearUnread(uid, chatId) {
   await set(ref(db, `users/${uid}/unread/${chatId}`), 0);
 }
 
-// "Delete for me" — hides the message only on this device/account; the
-// message itself is untouched for the other side and for admin monitoring.
 export async function deleteMessageForMe(uid, chatId, messageId) {
   await set(ref(db, `users/${uid}/hidden/${chatId}/${messageId}`), true);
 }
 
 export function listenHidden(uid, chatId, callback) {
-  return onValue(ref(db, `users/${uid}/hidden/${chatId}`), s => callback(s.val() || {}));
+  return onValue(ref(db, `users/${uid}/hidden/${chatId}`), snap => callback(snap.val() || {}));
 }
 
-// "Delete for everyone" — only allowed by the sender, only within 5 minutes
-// (also enforced server-side by database.rules.json using `now`). Removes
-// the message from the chat AND from adminMirror, so the admin can no
-// longer see it either — matches what was asked for.
 export const DELETE_WINDOW_MS = 5 * 60 * 1000;
 
 export async function deleteMessageForEveryone(chatId, messageId) {
-  await update(ref(db), {
-    [`chats/${chatId}/messages/${messageId}`]: null,
-    [`adminMirror/${chatId}/messages/${messageId}`]: null
-  });
+  await set(ref(db, `chats/${chatId}/messages/${messageId}`), null);
 }
 
-// "Clear chat" -- wipes the whole message history for both sides at once
-// (the chat room/participants stay, so you can keep messaging afterwards).
-// Same as individual delete-for-everyone, this also clears admin's mirror.
-export async function clearChat(chatId) {
-  await update(ref(db), {
-    [`chats/${chatId}/messages`]: null,
-    [`adminMirror/${chatId}/messages`]: null,
-    [`adminMirror/${chatId}/lastMessage`]: null,
-    [`adminMirror/${chatId}/lastMessageAt`]: null,
-  });
+// Clearing the whole conversation is disabled in the private build. Each
+// participant can still hide individual messages from their own view.
+export async function clearChat() {
+  throw new Error('पूरी चैट मिटाने की सुविधा इस संस्करण में बंद है।');
 }
