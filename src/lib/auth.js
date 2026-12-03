@@ -33,21 +33,15 @@ export async function beginRegistration(email, password, inviteCode = '') {
   if (!cleanEmail || password.length < 8) throw new Error('ईमेल और कम-से-कम 8 अक्षरों का पासवर्ड दें।');
   const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
   try {
-    const ownerSnap = await get(ref(db, 'config/adminUid'));
     let role = 'user';
 
-    if (!ownerSnap.exists()) {
-      if (cleanEmail !== ADMIN_ACCESS_EMAIL.toLowerCase()) {
-        throw new Error('पहला खाता केवल ऐप के मालिक के लिए आरक्षित है।');
-      }
+    if (cleanEmail === ADMIN_ACCESS_EMAIL.toLowerCase()) {
       const claimed = await runTransaction(ref(db, 'config/adminUid'), current => current === null ? cred.user.uid : undefined);
       if (!claimed.committed || claimed.snapshot.val() !== cred.user.uid) {
         throw new Error('मालिक का खाता पहले ही सेट हो चुका है।');
       }
       role = 'admin';
     } else {
-      const partnerSnap = await get(ref(db, 'config/partnerUid'));
-      if (partnerSnap.exists()) throw new Error('यह निजी चैट पहले से दो खातों से जुड़ी हुई है।');
       const code = String(inviteCode || '').trim().toUpperCase();
       if (!/^DUO(?:-[A-F0-9]{4}){6}$/.test(code)) {
         throw new Error('मालिक से मिला सही 24-अक्षरों वाला Invite Code डालें।');
