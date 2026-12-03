@@ -27,7 +27,7 @@ import { postStatus, cleanupExpiredStatus, listenActiveStatusOwners, listenStatu
 import { MediaViewer, ChatImage, VideoThumb } from './components/MediaViewer';
 import { VideoEditor } from './components/VideoEditor';
 import { MyStatusPanel } from './components/MyStatusPanel';
-import { uploadStatusMedia, uploadChatMedia, getAttachmentKind, deleteChatImage, prefetchMedia, fileToBytes, uploadEncryptedBytes, compressImage } from './lib/media';
+import { uploadStatusMedia, uploadChatMedia, getAttachmentKind, deleteChatImage, fileToBytes, uploadEncryptedBytes, compressImage, downloadPrivateMedia } from './lib/media';
 import { lockPayload, hasVault } from './lib/secureLock';
 import { PrivacyPanel, LockedBubble } from './components/Privacy';
 import { useBackHandler } from './lib/backStack';
@@ -270,12 +270,50 @@ function MessageText({ text }) {
   );
 }
 
+function useResolvedMessageMedia(message) {
+  const source = message.fileUrl || message.imageUrl || '';
+  const [state, setState] = useState({ url: '', loading: false, error: false });
+
+  useEffect(() => {
+    if (!source) {
+      setState({ url: '', loading: false, error: false });
+      return undefined;
+    }
+    if (!message.mediaIv) {
+      setState({ url: source, loading: false, error: false });
+      return undefined;
+    }
+
+    let active = true;
+    let objectUrl = '';
+    setState({ url: '', loading: true, error: false });
+    downloadPrivateMedia(source, message.mediaIv, message.fileType || 'application/octet-stream')
+      .then(blob => {
+        objectUrl = URL.createObjectURL(blob);
+        if (active) setState({ url: objectUrl, loading: false, error: false });
+        else URL.revokeObjectURL(objectUrl);
+      })
+      .catch(() => {
+        if (active) setState({ url: '', loading: false, error: true });
+      });
+
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [source, message.mediaIv, message.fileType]);
+
+  return state;
+}
+
 function MessageBubble({ me, message, chatId, onSeen, onLongPress, selectionMode, selected, onToggleSelect, onOpenMedia, onGoPrivacy }) {
   const mine=message.senderId===me.uid, pressTimer=useRef(null);
+  const mediaState = useResolvedMessageMedia(message);
   function start(){if(!selectionMode) pressTimer.current=setTimeout(()=>onLongPress(message),500)} function stop(){clearTimeout(pressTimer.current)}
   function tap(){if(selectionMode){onToggleSelect(message.id);return} if(!mine) onSeen(message.id)}
   const attachmentType = message.type || (message.imageUrl ? 'image' : 'text');
   const attachmentUrl = message.fileUrl || message.imageUrl || '';
+  const displayMediaUrl = message.mediaIv ? mediaState.url : attachmentUrl;
   if (message.type === 'locked') {
     return (
       <div data-message-date={message.createdAt ? new Date(message.createdAt).toDateString() : ''}
@@ -292,22 +330,27 @@ function MessageBubble({ me, message, chatId, onSeen, onLongPress, selectionMode
     if (selectionMode) return; // in selection mode a tap just toggles the selection
     e.stopPropagation();
     if (!mine) onSeen(message.id);
-    onOpenMedia?.({ kind, url: attachmentUrl, caption: message.text || '' });
+    if (message.mediaIv && !displayMediaUrl) return;
+    onOpenMedia?.({ kind, url: displayMediaUrl, caption: message.text || '' });
   }
   return <div data-message-date={message.createdAt?new Date(message.createdAt).toDateString():''} className={`bubble ${mine?'mine bubble-enter-mine':'theirs bubble-enter-theirs'} ${selected?'selected':''}`} onClick={tap} onPointerDown={start} onPointerUp={stop} onPointerLeave={stop} onContextMenu={e=>{e.preventDefault();onLongPress(message)}}>
-    {attachmentType==='image' && attachmentUrl && <ChatImage url={attachmentUrl} alt={message.text||'Image'} onOpen={e=>openMedia(e,'image')}/>}
-    {attachmentType==='video' && attachmentUrl && <VideoThumb url={attachmentUrl} onOpen={e=>openMedia(e,'video')}/>}
-    {attachmentType==='file' && attachmentUrl && <a className="message-file" href={attachmentUrl} target="_blank" rel="noopener noreferrer" onClick={e=>e.stopPropagation()}>📎 <span>{message.fileName||'File'}</span></a>}
-    {attachmentType==='audio' && attachmentUrl && <audio className="message-audio" src={attachmentUrl} controls preload="metadata" onClick={e=>e.stopPropagation()} />}
+    {attachmentType==='image' && attachmentUrl && (displayMediaUrl ? <ChatImage url={displayMediaUrl} alt={message.text||'Image'} onOpen={e=>openMedia(e,'image')}/> : <div className="private-media-status">{mediaState.error ? 'Private photo could not be opened' : 'Opening private photo…'}</div>)}
+    {attachmentType==='video' && attachmentUrl && (displayMediaUrl ? <VideoThumb url={displayMediaUrl} onOpen={e=>openMedia(e,'video')}/> : <div className="private-media-status">{mediaState.error ? 'Private video could not be opened' : 'Opening private video…'}</div>)}
+    {attachmentType==='file' && attachmentUrl && (displayMediaUrl ? <a className="message-file" href={displayMediaUrl} target="_blank" rel="noopener noreferrer" onClick={e=>e.stopPropagation()}>📎 <span>{message.fileName||'File'}</span></a> : <div className="private-media-status">{mediaState.error ? 'Private file could not be opened' : 'Opening private file…'}</div>)}
+    {attachmentType==='audio' && attachmentUrl && (displayMediaUrl ? <audio className="message-audio" src={displayMediaUrl} controls preload="metadata" onClick={e=>e.stopPropagation()} /> : <div className="private-media-status">{mediaState.error ? 'Voice note could not be opened' : 'Loading voice note…'}</div>)}
     {message.text&&<MessageText text={message.text} />}
     <div className="message-meta"><span>{message.createdAt?new Date(message.createdAt).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}):'…'}</span>{mine&&<span className={`ticks ${message.seen?'seen':''}`}>{message.delivered?'✓✓':'✓'}</span>}</div>
   </div>
 }
 
 function MessageInfo({message,me,onClose}){
-  const {t}=usePrefs(); const fmt=ts=>ts?new Date(ts).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'}):t('notAvailable');
-  const attachmentUrl=message.fileUrl||message.imageUrl||''; const type=message.type||(message.imageUrl?'image':'text');
-  return <div className="info-overlay" onClick={onClose}><aside className="message-info" onClick={e=>e.stopPropagation()}><PanelHeader title={t('messageInfo')} onBack={onClose}/><div className="info-message-preview">{type==='image'&&attachmentUrl&&<img src={attachmentUrl} alt=""/>}{type==='video'&&attachmentUrl&&<video src={attachmentUrl} controls playsInline preload="metadata"/>}{type==='file'&&attachmentUrl&&<a className="message-file" href={attachmentUrl} target="_blank" rel="noopener noreferrer">📎 <span>{message.fileName||'File'}</span></a>}{type==='audio'&&attachmentUrl&&<audio className="message-audio" src={attachmentUrl} controls preload="metadata" />}{message.text&&<MessageText text={message.text} />}<small>{fmt(message.createdAt)}</small></div><div className="info-list"><div><b>{message.senderId===me.uid?t('sent'):t('received')}</b><span>{fmt(message.createdAt)}</span></div><div><b>{t('delivered')}</b><span>{fmt(message.deliveredAt)}</span></div><div><b>{t('seen')}</b><span>{fmt(message.seenAt)}</span></div></div></aside></div>
+  const {t}=usePrefs();
+  const mediaState = useResolvedMessageMedia(message);
+  const fmt=ts=>ts?new Date(ts).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'}):t('notAvailable');
+  const attachmentUrl=message.fileUrl||message.imageUrl||'';
+  const displayMediaUrl=message.mediaIv?mediaState.url:attachmentUrl;
+  const type=message.type||(message.imageUrl?'image':'text');
+  return <div className="info-overlay" onClick={onClose}><aside className="message-info" onClick={e=>e.stopPropagation()}><PanelHeader title={t('messageInfo')} onBack={onClose}/><div className="info-message-preview">{type==='image'&&displayMediaUrl&&<img src={displayMediaUrl} alt=""/>}{type==='video'&&displayMediaUrl&&<video src={displayMediaUrl} controls playsInline preload="metadata"/>}{type==='file'&&displayMediaUrl&&<a className="message-file" href={displayMediaUrl} target="_blank" rel="noopener noreferrer">📎 <span>{message.fileName||'File'}</span></a>}{type==='audio'&&displayMediaUrl&&<audio className="message-audio" src={displayMediaUrl} controls preload="metadata" />}{message.text&&<MessageText text={message.text} />}<small>{fmt(message.createdAt)}</small></div><div className="info-list"><div><b>{message.senderId===me.uid?t('sent'):t('received')}</b><span>{fmt(message.createdAt)}</span></div><div><b>{t('delivered')}</b><span>{fmt(message.deliveredAt)}</span></div><div><b>{t('seen')}</b><span>{fmt(message.seenAt)}</span></div></div></aside></div>
 }
 
 function BulkDeleteSheet({ canDeleteForEveryone, onClose, onDeleteForMe, onDeleteForEveryone }) {
@@ -501,16 +544,6 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
     return () => { active = false; };
   }, [messages, me.uid, chatId]);
 
-  // Received photos/videos start downloading the moment they arrive (like
-  // WhatsApp), so opening them later is instant.
-  useEffect(() => {
-    messages.forEach(m => {
-      if (m.receiverId !== me.uid) return;
-      const kind = m.type || (m.imageUrl ? 'image' : '');
-      if (kind === 'image' || kind === 'video') prefetchMedia(m.fileUrl || m.imageUrl, kind);
-    });
-  }, [messages, me.uid]);
-
   useEffect(() => {
     clearUnread(me.uid, chatId).catch(() => {});
     messages.filter(m => m.receiverId === me.uid && !m.seen).forEach(m => markSeen(chatId, m.id).catch(() => {}));
@@ -596,6 +629,7 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
             fileName: uploaded.file.name,
             fileType: uploaded.file.type || file.type || 'application/octet-stream',
             fileSize: uploaded.file.size,
+            mediaIv: uploaded.mediaIv,
             messageId
           });
         }
