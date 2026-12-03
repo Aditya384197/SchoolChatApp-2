@@ -127,11 +127,9 @@ export async function completeRegistration({ uid, email, name, phone, avatar, ph
 }
 
 export async function isBanned(uid) {
-  try {
-    return !(await isDuoMember(uid));
-  } catch {
-    return true;
-  }
+  // A temporary network error is not proof that a valid member is banned.
+  // Realtime Database rules still enforce membership on every server request.
+  return !(await isDuoMember(uid));
 }
 
 export async function updateOwnProfile(uid, { name, phone, avatar, photoUrl }) {
