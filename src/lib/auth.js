@@ -31,7 +31,14 @@ export async function isDuoMember(uid) {
 export async function beginRegistration(email, password, inviteCode = '') {
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanEmail || password.length < 8) throw new Error('ईमेल और कम-से-कम 8 अक्षरों का पासवर्ड दें।');
-  const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+  localStorage.setItem('schoolChatSignupPending', '1');
+  let cred;
+  try {
+    cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+  } catch (error) {
+    localStorage.removeItem('schoolChatSignupPending');
+    throw error;
+  }
   try {
     let role = 'user';
 
@@ -65,6 +72,7 @@ export async function beginRegistration(email, password, inviteCode = '') {
     return { uid: cred.user.uid, email: cred.user.email, role };
   } catch (error) {
     await cred.user.delete().catch(() => {});
+    localStorage.removeItem('schoolChatSignupPending');
     throw error;
   }
 }
@@ -112,7 +120,9 @@ export async function completeRegistration({ uid, email, name, phone, avatar, ph
   };
   if (auth.currentUser?.uid === uid) await updateProfile(auth.currentUser, { displayName: cleanName });
   await set(ref(db, `users/${uid}`), profile);
+  localStorage.removeItem('schoolChatSignupPending');
   localStorage.setItem('schoolChatVerified', '1');
+  window.dispatchEvent(new Event('schoolchat:registration-complete'));
   return role;
 }
 
