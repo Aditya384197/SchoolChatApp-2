@@ -3,194 +3,149 @@
     ".read": false,
     ".write": false,
     "config": {
-      ".read": "auth != null",
-      "inviteCode": {
-        ".write": "auth != null && root.child('config').child('adminUid').val() === auth.uid"
-      },
-      "adminCode": {
-        ".write": "auth != null && root.child('config').child('adminUid').val() === auth.uid"
-      },
       "adminUid": {
-        ".write": "auth != null && !data.exists() && newData.val() === auth.uid"
+        ".read": "auth != null && (auth.uid === data.val() || auth.uid === root.child('config').child('partnerUid').val())",
+        ".write": "auth != null && !data.exists() && newData.val() === auth.uid && auth.token.email === 'py409537@gmail.com'",
+        ".validate": "newData.isString()"
       },
-      "banned": {
+      "partnerUid": {
+        ".read": "auth != null && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === data.val())",
+        ".write": "auth != null && ((auth.uid === newData.val() && !data.exists() && root.child('config').child('redeemRequests').child(auth.uid).child('code').val() === root.child('config').child('inviteCode').val() && root.child('config').child('inviteExpiresAt').val() > now) || (auth.uid === root.child('config').child('adminUid').val() && !newData.exists()))",
+        ".validate": "!newData.exists() || newData.isString()"
+      },
+      "inviteCode": {
+        ".read": "auth != null && auth.uid === root.child('config').child('adminUid').val()",
+        ".write": "auth != null && auth.uid === root.child('config').child('adminUid').val() && !root.child('config').child('partnerUid').exists()",
+        ".validate": "!newData.exists() || (newData.isString() && newData.val().matches(/^DUO(-[A-F0-9]{4}){6}$/))"
+      },
+      "inviteExpiresAt": {
+        ".read": "auth != null && auth.uid === root.child('config').child('adminUid').val()",
+        ".write": "auth != null && auth.uid === root.child('config').child('adminUid').val() && !root.child('config').child('partnerUid').exists()",
+        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() > now && newData.val() <= now + 86400000)"
+      },
+      "redeemRequests": {
         "$uid": {
           ".read": "auth != null && (auth.uid === $uid || auth.uid === root.child('config').child('adminUid').val())",
-          ".write": "auth != null && auth.uid === root.child('config').child('adminUid').val()"
+          ".write": "auth != null && auth.uid === $uid && !data.exists() && newData.child('code').isString() && newData.child('code').val() === root.child('config').child('inviteCode').val() && root.child('config').child('inviteExpiresAt').val() > now",
+          ".validate": "newData.hasChildren(['code','createdAt']) && newData.child('createdAt').isNumber()"
         }
       }
     },
     "users": {
-      ".read": "auth != null && auth.uid === root.child('config').child('adminUid').val()",
       "$uid": {
-        ".read": "auth != null && (auth.uid === $uid || auth.uid === root.child('config').child('adminUid').val() || $uid === root.child('config').child('adminUid').val() || root.child('users').child(auth.uid).child('knownContacts').child($uid).exists())",
-        ".write": "auth != null && (auth.uid === $uid || auth.uid === root.child('config').child('adminUid').val())",
-        ".validate": "newData.hasChildren(['name','email','role']) && (auth.uid !== $uid || newData.child('role').val() === (auth.uid === root.child('config').child('adminUid').val() ? 'admin' : 'user'))",
+        ".read": "auth != null && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())",
+        ".write": "auth != null && auth.uid === $uid && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())",
+        ".validate": "!newData.exists() || (newData.hasChildren(['name','email','role']) && newData.child('name').isString() && newData.child('name').val().length <= 60 && newData.child('email').isString() && (newData.child('role').val() === 'admin' || newData.child('role').val() === 'user'))",
         "unread": {
-          ".read": "auth != null && (auth.uid === $uid || auth.uid === root.child('config').child('adminUid').val())",
           "$chatId": {
-            ".write": "auth != null && (auth.uid === $uid || auth.uid === root.child('config').child('adminUid').val() || root.child('chats').child($chatId).child('participants').child(auth.uid).exists())",
+            ".read": "auth != null && auth.uid === $uid",
+            ".write": "auth != null && (auth.uid === $uid || auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())",
             ".validate": "newData.isNumber() && newData.val() >= 0"
           }
         },
-        "knownContacts": {
-          ".read": "auth != null && (auth.uid === $uid || auth.uid === root.child('config').child('adminUid').val())",
-          "$otherUid": {
-            ".write": "auth != null && auth.uid === $uid",
-            ".validate": "newData.val() === true"
-          }
-        }
-      }
-    },
-    "userCodeIndex": {
-      "$code": {
-        ".read": "auth != null",
-        ".write": "auth != null && ((!data.exists() && newData.val() === auth.uid) || (!newData.exists() && (data.val() === auth.uid || auth.uid === root.child('config').child('adminUid').val())))"
-      }
-    },
-    "blocks": {
-      "$blockerUid": {
-        ".read": "auth != null && (auth.uid === $blockerUid || auth.uid === root.child('config').child('adminUid').val())",
-        "$blockedUid": {
-          ".write": "auth != null && auth.uid === $blockerUid",
-          ".validate": "newData.val() === true"
-        }
-      }
-    },
-    "emailIndex": {
-      "$email": {
-        ".read": "auth != null",
-        ".write": "auth != null && ((newData.exists() && newData.val() === auth.uid) || (!newData.exists() && (data.val() === auth.uid || auth.uid === root.child('config').child('adminUid').val())))"
-      }
-    },
-    "phoneIndex": {
-      "$phone": {
-        ".read": "auth != null",
-        ".write": "auth != null && ((newData.exists() && newData.val() === auth.uid) || (!newData.exists() && (data.val() === auth.uid || auth.uid === root.child('config').child('adminUid').val())))"
-      }
-    },
-    "chats": {
-      "$chatId": {
-        ".read": "auth != null && (root.child('chats').child($chatId).child('participants').child(auth.uid).exists() || auth.uid === root.child('config').child('adminUid').val())",
-        ".write": "auth != null && (newData.child('participants').child(auth.uid).exists() || root.child('chats').child($chatId).child('participants').child(auth.uid).exists() || auth.uid === root.child('config').child('adminUid').val())",
-        "participants": {
-          "$uid": {
-            ".validate": "newData.val() === true && (auth.uid === $uid || newData.parent().child(auth.uid).val() === true || auth.uid === root.child('config').child('adminUid').val())"
-          }
-        },
-        "typing": {
-          "$uid": {
-            ".read": "auth != null && (root.child('chats').child($chatId).child('participants').child(auth.uid).exists() || auth.uid === root.child('config').child('adminUid').val())",
-            ".write": "auth != null && $uid === auth.uid",
-            ".validate": "newData.isBoolean()"
-          }
-        },
-        "messages": {
-          "$messageId": {
-            ".read": "auth != null && (root.child('chats').child($chatId).child('participants').child(auth.uid).exists() || auth.uid === root.child('config').child('adminUid').val())",
-            ".write": "auth != null && ((newData.exists() && ((newData.child('senderId').val() === auth.uid && !root.child('blocks').child(newData.child('receiverId').val()).child(auth.uid).exists()) || newData.child('receiverId').val() === auth.uid)) || (!newData.exists() && (auth.uid === root.child('config').child('adminUid').val() || (data.child('senderId').val() === auth.uid && data.child('createdAt').val() > (now - 300000)))) || auth.uid === root.child('config').child('adminUid').val())",
-            ".validate": "newData.hasChildren(['senderId','receiverId','createdAt','delivered','seen']) && root.child('chats').child($chatId).child('participants').child(newData.child('senderId').val()).exists() && root.child('chats').child($chatId).child('participants').child(newData.child('receiverId').val()).exists() && ((newData.child('type').val() === null && newData.child('text').isString()) || (newData.child('type').val() === 'text' && newData.child('text').isString()) || (newData.child('type').val() === 'image' && (newData.child('imageUrl').isString() || newData.child('fileUrl').isString())) || (newData.child('type').val() === 'video' && newData.child('fileUrl').isString()) || (newData.child('type').val() === 'file' && newData.child('fileUrl').isString()) || (newData.child('type').val() === 'locked' && newData.child('lock').exists())) && newData.child('delivered').isBoolean() && newData.child('seen').isBoolean()"
-          }
-        }
-      }
-    },
-    "adminMirror": {
-      "$chatId": {
-        ".read": "auth != null && auth.uid === root.child('config').child('adminUid').val()",
-        ".write": "auth != null && (auth.uid === root.child('config').child('adminUid').val() || root.child('chats').child($chatId).child('participants').child(auth.uid).exists())"
-      }
-    },
-    "statuses": {
-      "$uid": {
-        ".read": "auth != null",
-        ".write": "auth != null && (auth.uid === $uid || auth.uid === root.child('config').child('adminUid').val())",
-        "$statusId": {
-          ".validate": "newData.hasChildren(['type','content','createdAt','expiresAt'])"
-        }
-      }
-    },
-    "statusViews": {
-      "$uid": {
-        ".read": "auth != null && (auth.uid === $uid || auth.uid === root.child('config').child('adminUid').val())",
-        "$statusId": {
-          "$viewerUid": {
-            ".write": "auth != null && (auth.uid === $viewerUid || auth.uid === root.child('config').child('adminUid').val())",
-            ".validate": "newData.val() === true"
-          }
-        }
-      }
-    },
-    "statusReactions": {
-      "$uid": {
-        ".read": "auth != null",
-        "$statusId": {
-          "$viewerUid": {
-            ".write": "auth != null && (auth.uid === $viewerUid || auth.uid === root.child('config').child('adminUid').val())",
-            ".validate": "newData.isString()"
-          }
-        }
-      }
-    },
-    "statusComments": {
-      "$uid": {
-        ".read": "auth != null",
-        "$statusId": {
-          "$commentId": {
-            ".write": "auth != null && (!newData.exists() ? (data.child('from').val() === auth.uid || auth.uid === root.child('config').child('adminUid').val()) : (newData.child('from').val() === auth.uid || auth.uid === root.child('config').child('adminUid').val()))",
-            ".validate": "newData.hasChildren(['from','text','createdAt'])"
-          }
-        }
-      }
-    },
-    "missedCalls": {
-      "$uid": {
-        ".read": "auth != null && auth.uid === $uid",
-        "$callId": {
-          ".write": "auth != null && ((auth.uid === $uid && !newData.exists()) || (newData.exists() && newData.child('receiverId').val() === $uid && newData.child('callerId').val() === auth.uid))",
-          ".validate": "newData.hasChildren(['callerId','receiverId','createdAt','notified']) && newData.child('receiverId').val() === $uid && newData.child('callerId').val() !== $uid && newData.child('notified').isBoolean()"
-        }
-      }
-    },
-    "calls": {
-      "$callId": {
-        ".read": "auth != null && data.child('participants').child(auth.uid).exists()",
-        ".write": "auth != null && ((data.exists() && data.child('participants').child(auth.uid).exists()) || (!data.exists() && newData.child('participants').child(auth.uid).exists()))",
-        ".validate": "newData.hasChildren(['callerId','receiverId','participants','status','createdAt']) && newData.child('participants').child(newData.child('callerId').val()).val() === true && newData.child('participants').child(newData.child('receiverId').val()).val() === true && (newData.child('status').val() === 'ringing' || newData.child('status').val() === 'accepted' || newData.child('status').val() === 'ended')",
-        "candidates": {
-          "$uid": {
-            ".read": "auth != null && root.child('calls').child($callId).child('participants').child(auth.uid).exists()",
-            ".write": "auth != null && auth.uid === $uid && root.child('calls').child($callId).child('participants').child(auth.uid).exists()",
-            "$candidateId": {
-              ".validate": "newData.hasChildren(['candidate']) || newData.isString() || newData.isObject()"
+        "hidden": {
+          "$chatId": {
+            ".read": "auth != null && auth.uid === $uid",
+            "$messageId": {
+              ".write": "auth != null && auth.uid === $uid",
+              ".validate": "newData.val() === true"
             }
           }
         }
       }
     },
+    "chats": {
+      "$chatId": {
+        ".read": "auth != null && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val()) && ($chatId === root.child('config').child('adminUid').val() + '_' + root.child('config').child('partnerUid').val() || $chatId === root.child('config').child('partnerUid').val() + '_' + root.child('config').child('adminUid').val())",
+        "messages": {
+          "$messageId": {
+            ".write": "auth != null && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val()) && (( !data.exists() && newData.exists() && newData.child('senderId').val() === auth.uid && ((auth.uid === root.child('config').child('adminUid').val() && newData.child('receiverId').val() === root.child('config').child('partnerUid').val()) || (auth.uid === root.child('config').child('partnerUid').val() && newData.child('receiverId').val() === root.child('config').child('adminUid').val())) && newData.child('createdAt').val() <= now && newData.child('createdAt').val() >= now - 60000) || (data.exists() && newData.exists() && auth.uid === data.child('receiverId').val() && newData.child('senderId').val() === data.child('senderId').val() && newData.child('receiverId').val() === data.child('receiverId').val() && newData.child('text').val() === data.child('text').val() && newData.child('type').val() === data.child('type').val() && newData.child('fileUrl').val() === data.child('fileUrl').val() && newData.child('lock').val() === data.child('lock').val() && newData.child('delivered').val() === true && (newData.child('seen').val() === data.child('seen').val() || newData.child('seen').val() === true)) || (!newData.exists() && data.exists() && auth.uid === data.child('senderId').val() && data.child('createdAt').val() > now - 300000))",
+            ".validate": "newData.hasChildren(['senderId','receiverId','createdAt','delivered','seen','type']) && newData.child('senderId').isString() && newData.child('receiverId').isString() && newData.child('createdAt').isNumber() && newData.child('delivered').isBoolean() && newData.child('seen').isBoolean() && ((newData.child('type').val() === 'text' && newData.child('text').isString() && newData.child('text').val().length <= 4000) || ((newData.child('type').val() === 'image' || newData.child('type').val() === 'video' || newData.child('type').val() === 'file') && newData.child('fileUrl').isString() && newData.child('fileUrl').val().length <= 2048) || (newData.child('type').val() === 'locked' && newData.child('lock').exists()))"
+          }
+        },
+        "typing": {
+          "$uid": {
+            ".read": "auth != null && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())",
+            ".write": "auth != null && auth.uid === $uid && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())",
+            ".validate": "newData.isBoolean()"
+          }
+        },
+        "lastMessage": {
+          ".write": "auth != null && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val()) && newData.isString() && newData.val().length <= 4000"
+        },
+        "lastMessageAt": {
+          ".write": "auth != null && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val()) && newData.isNumber() && newData.val() <= now"
+        },
+        "lastSenderId": {
+          ".write": "auth != null && newData.val() === auth.uid && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())"
+        }
+      }
+    },
+    "calls": {
+      "$callId": {
+        ".read": "auth != null && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val()) && ($callId === root.child('config').child('adminUid').val() + '_' + root.child('config').child('partnerUid').val() || $callId === root.child('config').child('partnerUid').val() + '_' + root.child('config').child('adminUid').val())",
+        ".write": "auth != null && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())",
+        ".validate": "newData.hasChildren(['callerId','receiverId','participants','status','createdAt']) && ((newData.child('callerId').val() === root.child('config').child('adminUid').val() && newData.child('receiverId').val() === root.child('config').child('partnerUid').val()) || (newData.child('callerId').val() === root.child('config').child('partnerUid').val() && newData.child('receiverId').val() === root.child('config').child('adminUid').val())) && newData.child('participants').child(root.child('config').child('adminUid').val()).val() === true && newData.child('participants').child(root.child('config').child('partnerUid').val()).val() === true && newData.child('status').isString()"
+      }
+    },
+    "missedCalls": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())",
+        "$callId": {
+          ".write": "auth != null && ((auth.uid === $uid && !newData.exists()) || (newData.exists() && newData.child('receiverId').val() === $uid && newData.child('callerId').val() === auth.uid && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())))",
+          ".validate": "newData.hasChildren(['callerId','receiverId','createdAt','notified']) && newData.child('createdAt').isNumber() && newData.child('notified').isBoolean()"
+        }
+      }
+    },
+    "statuses": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())",
+        ".write": "auth != null && auth.uid === $uid && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())"
+      }
+    },
+    "statusViews": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())",
+        ".write": "auth != null && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())"
+      }
+    },
+    "statusReactions": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())",
+        ".write": "auth != null && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())"
+      }
+    },
+    "statusComments": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())",
+        ".write": "auth != null && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())"
+      }
+    },
     "userVaults": {
       "$uid": {
-        ".read": "auth != null",
-        ".write": "auth != null && auth.uid === $uid",
-        ".validate": "newData.hasChildren(['salt','iv','data'])"
+        ".read": "auth != null && auth.uid === $uid && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())",
+        ".write": "auth != null && auth.uid === $uid && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())"
       }
     },
     "userPubKeys": {
       "$uid": {
-        ".read": "auth != null",
-        ".write": "auth != null && auth.uid === $uid",
-        ".validate": "newData.isString()"
+        ".read": "auth != null && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())",
+        ".write": "auth != null && auth.uid === $uid && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())"
       }
     },
     "pendingKeys": {
       "$uid": {
-        ".read": "auth != null && (auth.uid === $uid || auth.uid === root.child('config').child('adminUid').val())",
+        ".read": "auth != null && auth.uid === $uid && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())",
         "$chatId": {
           "$messageId": {
-            ".write": "auth != null && (auth.uid === $uid || root.child('chats').child($chatId).child('participants').child(auth.uid).exists())",
-            ".validate": "newData.isString()"
+            ".write": "auth != null && (auth.uid === $uid || auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())"
           }
         }
       }
+    },
+    "adminMirror": {
+      ".read": false,
+      ".write": false
     }
   }
 }
