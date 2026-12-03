@@ -153,6 +153,25 @@ export async function updateOwnProfile(uid, { name, phone, avatar, photoUrl }) {
 
 export async function login(email, password) {
   const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+  const cleanEmail = String(email || '').trim().toLowerCase();
+
+  // Recovery path for an already-created owner Auth account when the first
+  // database claim was interrupted before config/adminUid was written.
+  if (cleanEmail === ADMIN_ACCESS_EMAIL.toLowerCase()) {
+    try {
+      const ownerSnap = await get(ref(db, 'config/adminUid'));
+      if (!ownerSnap.exists()) {
+        const claimed = await runTransaction(ref(db, 'config/adminUid'), current => current === null ? cred.user.uid : undefined);
+        if (!claimed.committed && claimed.snapshot.val() !== cred.user.uid) {
+          throw new Error('मालिक का खाता किसी दूसरे UID से जुड़ा हुआ है।');
+        }
+      }
+    } catch (error) {
+      await signOut(auth);
+      throw new Error(error?.message || 'मालिक का खाता verify नहीं हो पाया।');
+    }
+  }
+
   let member = false;
   try { member = await isDuoMember(cred.user.uid); } catch { member = false; }
   if (!member) {
