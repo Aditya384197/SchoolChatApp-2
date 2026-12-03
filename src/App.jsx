@@ -9,7 +9,7 @@ import {
   ChevronDown, Bluetooth, Smartphone, Pencil
 } from 'lucide-react';
 import { auth, db, firebaseInitError } from './firebase';
-import { beginRegistration, completeRegistration, login, logout, isBanned, updateOwnProfile, changeUserCode, validateUserId } from './lib/auth';
+import { beginRegistration, completeRegistration, login, logout, isBanned, updateOwnProfile, createPartnerInvite } from './lib/auth';
 import {
   chatIdFor, clearUnread, listenMessages, ensureChatParticipants, markDelivered, markSeen, sendMessage, createMessageId,
   deleteMessageForMe, deleteMessageForEveryone, listenHidden, DELETE_WINDOW_MS, clearChat
@@ -146,27 +146,24 @@ function RegisterWizard({ onSwitch }) {
   const [identity, setIdentity] = useState(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [phone, setPhone] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  if (identity) return <ProfileSteps identity={identity} initialPhone={phone} />;
+  if (identity) return <ProfileSteps identity={identity} />;
 
   async function submit(e) {
     e.preventDefault();
     setError('');
-    const normalized = normalizePhone(phone);
-    if (normalized && normalized.length !== 10) {
-      setError(t('validPhoneError'));
+    if (password.length < 8) {
+      setError('पासवर्ड कम-से-कम 8 अक्षरों का होना चाहिए।');
       return;
     }
     setBusy(true);
-    localStorage.setItem('schoolChatPendingPhone', phone);
     try {
-      const result = await beginRegistration(email, password, phone);
-      setIdentity({ ...result, phone, requirePhone: false });
+      const result = await beginRegistration(email, password, inviteCode);
+      setIdentity({ ...result });
     } catch (e) {
-      localStorage.removeItem('schoolChatPendingPhone');
       setError(e.message || t('pleaseWait'));
     } finally {
       setBusy(false);
@@ -176,21 +173,21 @@ function RegisterWizard({ onSwitch }) {
   return (
     <section className="card auth-card">
       <img className="brand-image" src="/school-chat-icon.png" alt={t('appName')} />
-      <h1>{t('newAccount')}</h1>
-      <StepDots step={1} total={2} />
+      <h1>Join your private chat</h1>
+      <p className="muted">Only the owner account or a person with a valid one-time invite can join.</p>
       <form onSubmit={submit}>
         <label>{t('email')}<input type="email" value={email} onChange={e => setEmail(e.target.value)} required autoComplete="email" /></label>
-        <label>{t('password')}<input type="password" value={password} onChange={e => setPassword(e.target.value)} minLength="6" required autoComplete="new-password" /></label>
-        <label>{t('phone')} <span className="optional">({t('optional')})</span><input value={phone} onChange={e => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder={t('phonePlaceholder')} /></label>
-        <p className="muted small form-hint">{t('phoneHint')}</p>
+        <label>{t('password')}<input type="password" value={password} onChange={e => setPassword(e.target.value)} minLength="8" required autoComplete="new-password" /></label>
+        <label>Partner Invite Code <span className="optional">(owner account: leave empty)</span>
+          <input value={inviteCode} onChange={e => setInviteCode(e.target.value.toUpperCase().replace(/[^A-F0-9DUO-]/g, '').slice(0, 32))} autoCapitalize="characters" autoCorrect="off" spellCheck={false} placeholder="DUO-ABCD-1234-5678-90AB-CDEF-1234" />
+        </label>
         {error && <div className="error">{error}</div>}
-        <button className="primary" disabled={busy}>{busy ? t('pleaseWait') : t('createAccount')}</button>
+        <button className="primary" disabled={busy}>{busy ? t('pleaseWait') : 'Create private account'}</button>
       </form>
       <button className="link" onClick={onSwitch}>{t('haveAccount')}</button>
     </section>
   );
 }
-
 function LoginForm({ onSwitch }) {
   const { t } = usePrefs();
   const [email, setEmail] = useState('');
@@ -305,23 +302,11 @@ function BulkDeleteSheet({ canDeleteForEveryone, onClose, onDeleteForMe, onDelet
   );
 }
 
-function ChatMenu({ me, user, chatId, messages = [], onClose, onBlocked }) {
+function ChatMenu({ me, user, onClose }) {
   const { t } = usePrefs();
   useBackHandler(onClose);
-  const [confirmClear, setConfirmClear] = useState(false);
   const [lockPanel, setLockPanel] = useState(false);
   const locked = isChatPinSet(user.uid);
-
-  async function doBlock() {
-    await blockUser(me.uid, user.uid);
-    onBlocked?.();
-  }
-  async function doClear() {
-    await Promise.all(messages.filter(m => m.imageUrl).map(m => deleteChatImage(m.senderId, chatId, m.id).catch(() => {})));
-    await clearChat(chatId);
-    setConfirmClear(false);
-    onClose();
-  }
 
   if (lockPanel) {
     return (
@@ -342,22 +327,12 @@ function ChatMenu({ me, user, chatId, messages = [], onClose, onBlocked }) {
   return (
     <div className="chat-menu-overlay" onClick={onClose}>
       <div className="chat-menu-popover" onClick={e => e.stopPropagation()}>
-        <button onClick={doBlock}><Ban size={18} /> {t('block')}</button>
-        {confirmClear ? (
-          <>
-            <p style={{ padding: '0 20px 6px', fontSize: 13 }}>{t('clearChatConfirm')}</p>
-            <button className="danger" onClick={doClear}><Trash2 size={18} /> {t('yes')}</button>
-          </>
-        ) : (
-          <button onClick={() => setConfirmClear(true)}><Trash2 size={18} /> {t('clearChat')}</button>
-        )}
         <button onClick={() => setLockPanel(true)}><Lock size={18} /> {t('chatLock')} <span className="row-end status-text">{locked ? t('chatLockOn') : t('chatLockOff')}</span></button>
         <button onClick={onClose}><ArrowLeft size={18} /> {t('back')}</button>
       </div>
     </div>
   );
 }
-
 function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
   const { t, lang, background } = usePrefs();
   const chatId = chatIdFor(me.uid, user.uid);
@@ -939,361 +914,197 @@ function ActiveVoiceCall({ call, remoteStream, muted, onToggleMute, onHangUp }) 
 
 function AppShell({ me, profile }) {
   const { t, lang, background } = usePrefs();
-  const [users, setUsers] = useState([]);
-  const [contactsReady, setContactsReady] = useState(false);
-  const [knownContacts, setKnownContacts] = useState({});
-  const contactDeleteBackup = useRef({});
-  const [adminUid, setAdminUid] = useState(null);
-  const [query, setQuery] = useState('');
-  const [discovered, setDiscovered] = useState(null); // a person found via exact email/ID search, not yet in your list
-  const [discovering, setDiscovering] = useState(false);
+  const [ownerUid, setOwnerUid] = useState(null);
+  const [partnerUid, setPartnerUid] = useState(null);
+  const [pairReady, setPairReady] = useState(false);
+  const [peerProfile, setPeerProfile] = useState(null);
+  const [peerProfileReady, setPeerProfileReady] = useState(false);
   const [chatUser, setChatUser] = useState(null);
-  const [contactAction, setContactAction] = useState(null);
   const [settings, setSettings] = useState(false);
-  const [settingsInitialPanel, setSettingsInitialPanel] = useState('main');
-  const goPrivacy = () => { setChatUser(null); setSettingsInitialPanel('privacy'); setSettings(true); };
+  const [invite, setInvite] = useState(null);
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteError, setInviteError] = useState('');
+  const [copied, setCopied] = useState(false);
   const [unread, setUnread] = useState({});
-  const [previews, setPreviews] = useState({});
+  const [lastMessage, setLastMessage] = useState(null);
   const [notificationsReady, setNotificationsReady] = useState(false);
-  const [view, setView] = useState('chats'); // 'chats' | 'admin' — admin gets its own tab, not just a settings sub-panel
-  useBackHandler(view === 'admin' ? () => setView('chats') : null);
-  const [statusUids, setStatusUids] = useState(new Set());
-  const [statusOwner, setStatusOwner] = useState(null); // whose status is being viewed
-  const [statusStart, setStatusStart] = useState(0);
-  const [composing, setComposing] = useState(false);
-  const voiceCall = useVoiceCall({ uid: me.uid, users });
-
-  // Privacy: a normal user can no longer read the whole /users directory
-  // (see database.rules.json) -- only their own "known contacts" (people a
-  // phone-contact match or a Find-by-ID search has already introduced) plus
-  // the admin (always reachable, for Direct Chat to Admin) are visible.
-  // Admin themselves is exempt from all of this (handled separately below).
-  useEffect(() => listenKnownContacts(me.uid, setKnownContacts), [me.uid]);
-  useEffect(() => onValue(ref(db, 'config/adminUid'), s => setAdminUid(s.val())), []);
-
-  // Admin is reachable via its own dedicated "Direct chat with admin" row in
-  // Settings (below) -- it is deliberately NOT added to visibleUids, so it
-  // never shows up as a regular, unexplained entry in "Your contacts".
-  const visibleUids = useMemo(() => {
-    const s = new Set(Object.keys(knownContacts));
-    s.delete(me.uid);
-    return [...s];
-  }, [knownContacts, me.uid]);
-
-  // Admin's own profile, fetched separately, only for that Settings row --
-  // and only shown once the admin account actually has a completed profile
-  // (a name), so a half-registered admin account never appears as a ghost
-  // "?" contact anywhere.
-  const [adminProfile, setAdminProfile] = useState(null);
-  useEffect(() => {
-    if (!adminUid || adminUid === me.uid) { setAdminProfile(null); return undefined; }
-    return onValue(ref(db, `users/${adminUid}`), s => {
-      const val = s.val();
-      setAdminProfile(val && val.name ? { uid: adminUid, ...val } : null);
-    });
-  }, [adminUid, me.uid]);
+  const [chatLoadError, setChatLoadError] = useState('');
+  const goPrivacy = () => { setChatUser(null); setSettings(true); };
+  const voiceCall = useVoiceCall({ uid: me.uid, users: peerProfile ? [peerProfile] : [] });
 
   useEffect(() => {
-    if (profile.role === 'admin') return undefined; // admin uses its own full-list read, below
-    const expected = [...visibleUids];
-    const loaded = new Set();
-    setUsers([]);
-    setContactsReady(expected.length === 0);
-    if (!expected.length) return undefined;
-    const stops = expected.map(uid => onValue(ref(db, `users/${uid}`), s => {
-      const val = s.val();
-      loaded.add(uid);
-      // Skip accounts that never finished profile setup (no name yet) --
-      // otherwise a phone-contact match that signed up but hit "Skip for
-      // now" would show up here as a nameless "?" contact.
-      const usable = val && val.name;
-      setUsers(prev => {
-        const rest = prev.filter(u => u.uid !== uid);
-        return usable ? [...rest, { uid, ...val }] : rest;
-      });
-      if (loaded.size >= expected.length) setContactsReady(true);
-    }, () => {
-      loaded.add(uid);
-      if (loaded.size >= expected.length) setContactsReady(true);
-    }));
-    return () => stops.forEach(stop => stop && stop());
-  }, [visibleUids, profile.role]);
-
-  // Admin keeps seeing literally everyone -- that's the whole point of the
-  // disclosed monitoring model, and the rules grant admin unrestricted read
-  // of /users specifically for this.
-  useEffect(() => {
-    if (profile.role !== 'admin') return undefined;
-    return onValue(ref(db, 'users'), s => {
-      const all = s.val() || {};
-      setUsers(Object.entries(all).map(([uid, u]) => ({ uid, ...u })).filter(u => u.uid !== me.uid));
-      setContactsReady(true);
-    }, () => setContactsReady(true));
-  }, [me.uid, profile.role]);
-
-  // Quiet, background match: phone contacts -> registered numbers -> saved
-  // into this user's own knownContacts (see lib/contacts.js), which is what
-  // actually makes someone show up above. Runs once per session.
-  useEffect(() => {
-    matchAndSaveContacts(me.uid).catch(() => {});
+    let ownerLoaded = false;
+    let partnerLoaded = false;
+    const stopOwner = onValue(ref(db, 'config/adminUid'), snap => {
+      setOwnerUid(snap.val());
+      ownerLoaded = true;
+      if (ownerLoaded && partnerLoaded) setPairReady(true);
+    }, () => { setPairReady(true); });
+    const stopPartner = onValue(ref(db, 'config/partnerUid'), snap => {
+      setPartnerUid(snap.val());
+      partnerLoaded = true;
+      if (ownerLoaded && partnerLoaded) setPairReady(true);
+    }, () => { setPairReady(true); });
+    return () => { stopOwner(); stopPartner(); };
   }, [me.uid]);
 
-  // The same search box also doubles as "find someone new": typing a
-  // complete-looking exact email or user ID looks them up directly (the
-  // only two ways to reach someone who isn't already a phone-contact
-  // match). Plain names never do this lookup -- they only filter the list
-  // already visible below, on purpose.
-  useEffect(() => {
-    const q = query.trim();
-    setDiscovered(null);
-    const looksLikeEmail = q.includes('@') && q.includes('.') && q.length > 5;
-    const looksLikeCode = /^[A-Za-z0-9_-]{4,24}$/.test(q) && (/\d/.test(q) || /^SC-/i.test(q)); // old SC-XXXXXX ids or a custom id (letters + digits)
-    if (!looksLikeEmail && !looksLikeCode) return undefined;
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      setDiscovering(true);
-      try {
-        const found = looksLikeEmail ? await findByEmail(q) : await findByCode(q);
-        if (!cancelled && found && found.uid !== me.uid) setDiscovered(found);
-      } catch { /* not found, ignore */ }
-      finally { if (!cancelled) setDiscovering(false); }
-    }, 500);
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [query, me.uid]);
+  const isOwner = ownerUid === me.uid || profile.role === 'admin';
+  const peerUid = ownerUid === me.uid ? partnerUid : (partnerUid === me.uid ? ownerUid : null);
 
-  async function openDiscovered(found) {
-    await addKnownContact(me.uid, found.uid);
-    setDiscovered(null);
-    setQuery('');
-    setChatUser(found);
+  useEffect(() => {
+    if (!peerUid) {
+      setPeerProfile(null);
+      setPeerProfileReady(true);
+      return undefined;
+    }
+    setPeerProfileReady(false);
+    return onValue(ref(db, `users/${peerUid}`), snap => {
+      setPeerProfile(snap.exists() ? { uid: peerUid, ...snap.val() } : null);
+      setPeerProfileReady(true);
+    }, () => {
+      setPeerProfile(null);
+      setPeerProfileReady(true);
+    });
+  }, [peerUid]);
+
+  useEffect(() => startPresence(me.uid), [me.uid]);
+  useEffect(() => {
+    prepareNotifications().then(setNotificationsReady).catch(() => setNotificationsReady(false));
+  }, []);
+
+  useEffect(() => onValue(ref(db, `users/${me.uid}/unread`), snap => {
+    setUnread(snap.val() || {});
+  }), [me.uid]);
+
+  const chatId = peerUid ? chatIdFor(me.uid, peerUid) : null;
+  useEffect(() => {
+    if (!chatId) { setLastMessage(null); setChatLoadError(''); return undefined; }
+    let first = true;
+    return listenMessages(chatId, list => {
+      setLastMessage(list[list.length - 1] || null);
+      setChatLoadError('');
+      const latest = list[list.length - 1];
+      if (!first && latest?.receiverId === me.uid && !latest.seen && notificationsReady && document.visibilityState !== 'visible') {
+        const body = latest.text || (latest.type === 'video' ? '🎥 Video' : latest.type === 'file' ? `📎 ${latest.fileName || 'File'}` : latest.type === 'locked' ? '🔒 Locked message' : '📷 Image');
+        showMessageNotification({ title: peerProfile?.name || 'Private chat', body, id: Date.now() % 2147483647, extra: { type: 'message', senderId: peerUid, chatId } }).catch(() => {});
+      }
+      first = false;
+    }, () => setChatLoadError('Messages अभी लोड नहीं हो पाए। Internet connection जाँचें।'));
+  }, [chatId, me.uid, peerUid, peerProfile?.name, notificationsReady]);
+
+  async function generateInvite() {
+    setInviteError('');
+    setInviteBusy(true);
+    try {
+      const next = await createPartnerInvite();
+      setInvite(next);
+    } catch (error) {
+      setInviteError(error?.message || 'Invite Code नहीं बन पाया।');
+    } finally {
+      setInviteBusy(false);
+    }
   }
 
-  useEffect(() => onValue(ref(db, `users/${me.uid}/unread`), s => setUnread(s.val() || {})), [me.uid]);
-  useEffect(() => {
-    startPresence(me.uid);
-    prepareNotifications().then(setNotificationsReady);
-    cleanupExpiredStatus(me.uid).catch(() => {});
-  }, [me.uid]);
-  useEffect(() => {
-    let stop;
-    listenNotificationActions(action => {
-      const extra = action?.notification?.extra || {};
-      if (extra?.type === 'message' && extra.senderId) {
-        localStorage.setItem('schoolChatPendingChat', extra.senderId);
-      }
-      if (extra?.type === 'message' && extra.chatId && action.actionId === 'mark-read') {
-        clearUnread(me.uid, extra.chatId).catch(() => {});
-      }
-    }).then(fn => { stop = fn; });
-    return () => stop?.();
-  }, [me.uid]);
-
-  useEffect(() => {
-    const pending = localStorage.getItem('schoolChatPendingChat');
-    if (!pending || !users.length) return;
-    const found = users.find(u => u.uid === pending);
-    if (found) { setChatUser(found); localStorage.removeItem('schoolChatPendingChat'); }
-  }, [users]);
-  useEffect(() => {
-    const stop = onValue(ref(db, `missedCalls/${me.uid}`), snap => {
-      const all = snap.val() || {};
-      const pending = Object.entries(all).filter(([, item]) => item && !item.notified);
-      pending.forEach(([id, item]) => {
-        if (!notificationsReady) return;
-        showMessageNotification({
-          title: t('missedVoiceCall'),
-          body: `${item.callerName || t('user')} ${t('calledYou')}`,
-          id: Math.abs(Number(String(id).replace(/\D/g, '').slice(-9) || Date.now()) % 2147483647),
-          extra: { type: 'missedCall', callerId: item.callerId }
-        }).catch(() => {});
-        update(ref(db, `missedCalls/${me.uid}/${id}`), { notified: true }).catch(() => {});
-      });
-    });
-    return () => stop?.();
-  }, [me.uid, notificationsReady, t]);
-
-  // Who has a live status (green ring). Rules only allow reading statuses/{uid}
-  // one user at a time, so listen per user instead of the whole /statuses tree.
-  const statusWatchKey = users.map(u => u.uid).sort().join(',');
-  useEffect(() => listenActiveStatusOwners([me.uid, ...users.map(u => u.uid)], setStatusUids), [me.uid, statusWatchKey]);
-
-  // One listener per contact does double duty: foreground notifications for
-  // incoming messages, and the last-message preview + recency sort in the
-  // chat list below. Full closed-app push notifications require FCM/backend.
-  useEffect(() => {
-    const stops = users.map(user => {
-      const chatId = chatIdFor(me.uid, user.uid);
-      let first = true;
-      return onValue(ref(db, `chats/${chatId}/messages`), snap => {
-        const data = snap.val() || {};
-        const list = Object.entries(data).map(([id, m]) => ({ id, ...m })).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-        const latest = list[list.length - 1];
-        if (latest && latest.receiverId === me.uid && !latest.seen) {
-          const kind = latest.type || (latest.imageUrl ? 'image' : '');
-          if (kind === 'image' || kind === 'video') prefetchMedia(latest.fileUrl || latest.imageUrl, kind); // auto-download
-        }
-        if (latest) {
-          setPreviews(prev => ({ ...prev, [chatId]: { text: latest.text, mine: latest.senderId === me.uid, at: latest.createdAt || 0 } }));
-        }
-        if (!first && latest?.receiverId === me.uid && !latest.seen && notificationsReady && chatUser?.uid !== user.uid) {
-          const notificationSeed = `${chatId}:${latest.id}`;
-          let notificationId = 0;
-          for (let i = 0; i < notificationSeed.length; i++) notificationId = ((notificationId * 31) + notificationSeed.charCodeAt(i)) | 0;
-          showMessageNotification({ title: user.name, body: latest.text || (latest.type === 'video' ? '🎥 Video' : latest.type === 'file' ? `📎 ${latest.fileName || 'File'}` : '📷 Image'), id: Math.abs(notificationId) || 1, extra: { type: 'message', senderId: user.uid, chatId, messageId: latest.id } });
-        }
-        first = false;
-      });
-    });
-    return () => stops.forEach(stop => stop && stop());
-  }, [users, me.uid, notificationsReady, chatUser?.uid]);
-
-  const filtered = useMemo(() => users
-    .filter(u =>
-      (u.name || '').toLowerCase().includes(query.toLowerCase()) ||
-      (u.email || '').toLowerCase().includes(query.toLowerCase()) ||
-      (u.phone || '').includes(query)
-    )
-    .sort((a, b) => {
-      const pa = previews[chatIdFor(me.uid, a.uid)]?.at || 0;
-      const pb = previews[chatIdFor(me.uid, b.uid)]?.at || 0;
-      if (pa !== pb) return pb - pa;
-      return Number(b.online) - Number(a.online) || (a.name || '').localeCompare(b.name || '');
-    }),
-  [users, query, previews, me.uid]);
-
-  const totalUnread = Object.values(unread).reduce((sum, value) => sum + (Number(value) || 0), 0);
-  const adminUser = adminProfile;
-  const isAdmin = profile.role === 'admin';
-
-  function handleHomeSearchChange(value) {
-    setQuery(value);
-    if (isAdmin && value.trim() === getAdminCode()) {
-      setQuery('');
-      setDiscovered(null);
-      setSettings(false);
-      setView('admin');
+  async function copyInvite() {
+    if (!invite?.code) return;
+    try {
+      await navigator.clipboard.writeText(invite.code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setInviteError('Copy नहीं हुआ। Code को दबाकर चुनें और copy करें।');
     }
   }
 
   const callUi = (
     <>
-      {voiceCall.callError && (
-        <div className="call-error-toast" onClick={() => voiceCall.setCallError('')}>{voiceCall.callError}</div>
-      )}
-      {voiceCall.incomingCall && (
-        <IncomingVoiceCall
-          call={voiceCall.incomingCall}
-          onAccept={voiceCall.acceptCall}
-          onDecline={voiceCall.declineCall}
-        />
-      )}
-      {voiceCall.activeCall && (
-        <ActiveVoiceCall
-          call={voiceCall.activeCall}
-          remoteStream={voiceCall.remoteStream}
-          muted={voiceCall.muted}
-          onToggleMute={voiceCall.toggleMute}
-          onHangUp={voiceCall.hangUp}
-        />
-      )}
+      {voiceCall.callError && <div className="call-error-toast" onClick={() => voiceCall.setCallError('')}>{voiceCall.callError}</div>}
+      {voiceCall.incomingCall && <IncomingVoiceCall call={voiceCall.incomingCall} onAccept={voiceCall.acceptCall} onDecline={voiceCall.declineCall} />}
+      {voiceCall.activeCall && <ActiveVoiceCall call={voiceCall.activeCall} remoteStream={voiceCall.remoteStream} muted={voiceCall.muted} onToggleMute={voiceCall.toggleMute} onHangUp={voiceCall.hangUp} />}
     </>
   );
 
-  if (chatUser) return (<>
-    <Chat me={me} user={chatUser} onBack={() => setChatUser(null)} onStartVoiceCall={voiceCall.startCall} callBusy={Boolean(voiceCall.activeCall || voiceCall.incomingCall)} onGoPrivacy={goPrivacy} />
-    {callUi}
-  </>);
-
-  if (isAdmin && view === 'admin') {
+  if (chatUser) {
     return (
-      <div className="screen slide-screen">
-        <header className="topbar">
-          <button className="icon" onClick={() => setView('chats')}><ArrowLeft /></button>
-          <div className="brand-line"><ShieldCheck /><div><b>Admin Dashboard</b><small>{profile.name}</small></div></div>
-        </header>
-        <main className="content"><AdminPanel users={users} me={me} /></main>
-      </div>
+      <>
+        <Chat me={me} user={chatUser} onBack={() => setChatUser(null)} onStartVoiceCall={voiceCall.startCall}
+          callBusy={Boolean(voiceCall.activeCall || voiceCall.incomingCall)} onGoPrivacy={goPrivacy} />
+        {callUi}
+      </>
     );
   }
 
-  const backgroundStyle = background === 'dots'
-    ? { backgroundImage: 'radial-gradient(circle, rgba(100,116,139,.20) 1px, transparent 1.4px)', backgroundSize: '18px 18px' }
-    : background === 'grid'
-      ? { backgroundImage: 'linear-gradient(rgba(100,116,139,.12) 1px, transparent 1px), linear-gradient(90deg, rgba(100,116,139,.12) 1px, transparent 1px)', backgroundSize: '26px 26px' }
-      : background === 'waves'
-        ? { backgroundImage: 'radial-gradient(ellipse at 15% 15%, rgba(59,130,246,.10) 0 18%, transparent 19%), radial-gradient(ellipse at 85% 75%, rgba(34,197,94,.08) 0 16%, transparent 17%)' }
-        : background === 'diagonal'
-          ? { backgroundImage: 'repeating-linear-gradient(135deg, rgba(100,116,139,.10) 0 1px, transparent 1px 18px)' }
-          : undefined;
+  if (!pairReady || (peerUid && !peerProfileReady)) {
+    return <div className="splash"><img src="/school-chat-icon.png" alt="" /><span>तुम्हारी निजी चैट तैयार हो रही है…</span></div>;
+  }
 
   return (
-    <div className={`screen app-background-${background}`} style={backgroundStyle}>
+    <div className={`screen app-background-${background}`} style={backgroundPatternStyle(background)}>
       <header className="topbar">
         <div className="brand-line">
           <Avatar user={profile} size="sm" />
-          <div><b>{t('appName')}</b></div>
+          <div><b>{t('appName')}</b><small>{peerProfile ? 'Private chat · 2 members' : 'Private space'}</small></div>
         </div>
-        <button className="icon settings-icon" onClick={() => setSettings(true)}>
-          <SettingsIcon />{totalUnread > 0 && <span className="badge">{totalUnread > 99 ? '99+' : totalUnread}</span>}
+        <button className="icon settings-icon" onClick={() => setSettings(true)} aria-label={t('settings')}>
+          <SettingsIcon />{Number(unread[chatId] || 0) > 0 && <span className="badge">{Number(unread[chatId]) > 99 ? '99+' : unread[chatId]}</span>}
         </button>
       </header>
+
       <main className="content">
-        <div className="search"><Search size={19} /><input placeholder={t('searchPlaceholder')} value={query} onChange={e => handleHomeSearchChange(e.target.value)} /></div>
-
-        {discovering && <div className="empty small">{t('pleaseWait')}</div>}
-        {discovered && (
-          <button className="user-row discovered-row" onClick={() => openDiscovered(discovered)}>
-            <Avatar user={discovered} />
-            <span className="grow user-row-text"><b>{discovered.name}</b><small className="truncate">{t('foundAdded')}</small></span>
-          </button>
-        )}
-
-        <div className="section-title"><h3>{t('yourContacts')}</h3><span>{users.filter(u => u.online).length} {t('online')}</span></div>
-        {!contactsReady ? (
-          <div className="contacts-skeleton" aria-hidden="true">
-            {Array.from({ length: 5 }).map((_, i) => <div className="contact-skeleton-row" key={i}><span className="contact-skeleton-avatar" /><span className="contact-skeleton-lines"><i /><i /></span></div>)}
-          </div>
-        ) : (
+        {peerProfile ? (
           <>
-            {filtered.map(u => {
-              const subtitle = u.online ? t('online2') : formatLastSeen(u.lastSeen, t, lang);
-              return (
-                <ContactRow key={u.uid} u={u} subtitle={subtitle} statusUids={statusUids}
-                  unread={unread[chatIdFor(me.uid, u.uid)]}
-                  onOpenStatus={() => { setStatusStart(0); setStatusOwner(u); }} onOpenChat={() => setChatUser(u)}
-                  onLongPress={() => setContactAction(u)}
-                />
-              );
-            })}
-            {!filtered.length && <div className="empty"><Users size={38} /><p>{t('noUsersFound')}</p></div>}
+            <div className="section-title"><h3>Your private chat</h3><span>2 members only</span></div>
+            <button className="user-row" onClick={() => setChatUser(peerProfile)}>
+              <Avatar user={peerProfile} />
+              <span className="grow user-row-text">
+                <b>{peerProfile.name}</b>
+                <small className="truncate">{peerProfile.online ? 'Online' : lastMessage?.text || (lastMessage?.type === 'image' ? '📷 Image' : lastMessage?.type === 'video' ? '🎥 Video' : lastMessage?.type === 'locked' ? '🔒 Locked message' : 'Tap to open your chat')}</small>
+              </span>
+              {Number(unread[chatId] || 0) > 0 && <span className="badge">{Number(unread[chatId]) > 99 ? '99+' : unread[chatId]}</span>}
+            </button>
+            {chatLoadError && <p className="error">{chatLoadError}</p>}
           </>
+        ) : isOwner ? (
+          <section className="card auth-card">
+            <div className="brand-image" aria-hidden="true">✦</div>
+            <h1>Your private space</h1>
+            <p className="muted">यह जगह केवल तुम्हारे और एक आमंत्रित सदस्य के लिए है। अपना one-time Invite Code बनाकर साथी को भेजो।</p>
+            {invite?.code ? (
+              <>
+                <label>Invite Code</label>
+                <div className="id-row">
+                  <input value={invite.code} readOnly onFocus={e => e.target.select()} />
+                  <button type="button" className="secondary" onClick={copyInvite}>{copied ? 'Copied' : 'Copy'}</button>
+                </div>
+                <p className="muted small">यह code 24 घंटे बाद expire हो जाएगा। इसे केवल उसी व्यक्ति को भेजना जिसे जोड़ना है।</p>
+                <button type="button" className="secondary" onClick={generateInvite} disabled={inviteBusy}>{inviteBusy ? 'Creating…' : 'Generate a new code'}</button>
+              </>
+            ) : (
+              <button type="button" className="primary" onClick={generateInvite} disabled={inviteBusy}>{inviteBusy ? 'Creating invite…' : 'Create one-time invite'}</button>
+            )}
+            {inviteError && <p className="error">{inviteError}</p>}
+          </section>
+        ) : (
+          <section className="card auth-card">
+            <h2>Private pairing unavailable</h2>
+            <p className="muted">इस account को इस private chat में शामिल नहीं किया गया है। Owner से संपर्क करें।</p>
+          </section>
         )}
       </main>
-      {contactAction && (
-        <ContactActionSheet
-          user={contactAction} me={me}
-          onClose={() => setContactAction(null)}
-          onDeleteStart={uid => setKnownContacts(prev => { contactDeleteBackup.current[uid] = prev[uid]; const next = { ...prev }; delete next[uid]; return next; })}
-          onDeleted={uid => { delete contactDeleteBackup.current[uid]; }}
-          onDeleteFailed={uid => { const old = contactDeleteBackup.current[uid]; if (old !== undefined) setKnownContacts(prev => ({ ...prev, [uid]: old })); delete contactDeleteBackup.current[uid]; }}
-        />
-      )}
+
       {settings && <SettingsDrawer
-        me={me} profile={profile} adminUser={adminUser}
-        onClose={() => { setSettings(false); setSettingsInitialPanel('main'); }} onOpenChat={setChatUser}
-        onOpenAdmin={() => { setSettings(false); setView('admin'); }}
-        onOpenMyStatus={(i = 0) => { setStatusStart(i); setStatusOwner({ ...profile, uid: me.uid }); }}
-        onAddStatus={() => setComposing(true)}
-        hasMyStatus={statusUids.has(me.uid)}
-        initialPanel={settingsInitialPanel}
+        me={me} profile={profile} adminUser={null}
+        onClose={() => { setSettings(false); }}
+        onOpenChat={setChatUser}
+        onOpenAdmin={() => setSettings(false)}
+        onOpenMyStatus={() => {}}
+        onAddStatus={() => {}}
+        hasMyStatus={false}
       />}
-      {statusOwner && <StatusViewer key={statusOwner.uid} owner={statusOwner} me={me} startIndex={statusStart} onClose={() => setStatusOwner(null)} />}
-      {composing && <StatusComposer me={me} onClose={() => setComposing(false)} />}
       {callUi}
     </div>
   );
 }
-
 function StatusComposer({ me, onClose }) {
   const { t } = usePrefs();
   const [tab, setTab] = useState('text');
@@ -1439,35 +1250,20 @@ function AdminTabBar({ view, setView }) {
 
 function ProfileEditPanel({ me, profile, onClose }) {
   const { t } = usePrefs();
-  const [name, setName] = useState(profile.name);
-  const [phone, setPhone] = useState(profile.phone || '');
+  const [name, setName] = useState(profile.name || '');
   const [avatar, setAvatar] = useState(profile.avatar || AVATARS[0]);
   const [photoUrl, setPhotoUrl] = useState(profile.photoUrl || '');
-  const [userCode, setUserCode] = useState(profile.userCode || '');
-  const [idError, setIdError] = useState('');
+  const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const idMessage = problem => t(problem === 'mix' ? 'userIdInvalidMix' : problem === 'length' ? 'userIdInvalidLength' : 'userIdInvalidChars');
-
   async function save() {
-    setIdError('');
-    const codeChanged = Boolean(profile.userCode) && userCode.trim().toUpperCase() !== String(profile.userCode).toUpperCase();
-    if (codeChanged) {
-      // The ID is only saved when it mixes letters AND digits.
-      const problem = validateUserId(userCode);
-      if (problem) { setIdError(idMessage(problem)); return; }
-    }
+    setError('');
     setSaving(true);
     try {
-      if (codeChanged) await changeUserCode(me.uid, profile.userCode, userCode);
-      await updateOwnProfile(me.uid, { name, phone, avatar, photoUrl });
+      await updateOwnProfile(me.uid, { name, avatar, photoUrl });
       onClose();
     } catch (e) {
-      if (e?.code === 'user-id-taken') setIdError(t('userIdTaken'));
-      else if (e?.code === 'user-id-mix') setIdError(idMessage('mix'));
-      else if (e?.code === 'user-id-length') setIdError(idMessage('length'));
-      else if (e?.code === 'user-id-chars') setIdError(idMessage('chars'));
-      else setIdError(e?.message || t('statusPostFailed'));
+      setError(e?.message || t('statusPostFailed'));
     } finally {
       setSaving(false);
     }
@@ -1477,22 +1273,10 @@ function ProfileEditPanel({ me, profile, onClose }) {
     <div className="settings-panel">
       <PhotoPicker photoUrl={photoUrl} onChange={setPhotoUrl} />
       <p className="muted small">{t('chooseAvatar')}</p>
-      <AvatarPicker selected={avatar} onSelect={a => { setAvatar(a); setPhotoUrl(''); }} />
-      <label>{t('name')}<input value={name} onChange={e => setName(e.target.value)} /></label>
-      <label>{t('phone')}<input value={phone} onChange={e => setPhone(e.target.value)} /></label>
-      <label>{t('email')} <span className="optional">({t('emailLoginIdHint')})</span><input value={profile.email} readOnly /></label>
-      {profile.userCode && (
-        <label>{t('yourId')}
-          <div className="id-row">
-            <input value={userCode} maxLength={20} autoCapitalize="characters" autoCorrect="off" spellCheck={false}
-              onChange={e => { setUserCode(e.target.value.replace(/[^A-Za-z0-9_]/g, '').slice(0, 20)); setIdError(''); }} />
-            <button type="button" className="secondary" onClick={() => navigator.clipboard?.writeText(userCode)}>{t('copy')}</button>
-          </div>
-        </label>
-      )}
-      {idError && <div className="error">{idError}</div>}
-      {profile.userCode && <p className="muted small">{t('userIdHint')}</p>}
-      {profile.userCode && <p className="muted small">{t('shareIdHint')}</p>}
+      <AvatarPicker selected={avatar} onSelect={value => { setAvatar(value); setPhotoUrl(''); }} />
+      <label>{t('name')}<input value={name} maxLength={60} onChange={e => setName(e.target.value)} /></label>
+      <label>{t('email')} <span className="optional">({t('emailLoginIdHint')})</span><input value={profile.email || me.email || ''} readOnly /></label>
+      {error && <div className="error">{error}</div>}
       <div className="step-actions">
         <button className="secondary" onClick={onClose}>{t('back')}</button>
         <button className="primary" onClick={save} disabled={saving}>{saving ? t('saving') : t('save')}</button>
@@ -1500,7 +1284,6 @@ function ProfileEditPanel({ me, profile, onClose }) {
     </div>
   );
 }
-
 function SettingsDrawer({ me, profile, adminUser, onClose, onOpenChat, onOpenAdmin, onOpenMyStatus, onAddStatus, hasMyStatus, initialPanel }) {
   const { t, lang, setLang, theme, setTheme, background, setBackground } = usePrefs();
   const [panel, setPanel] = useState(initialPanel || 'main');
@@ -1586,7 +1369,6 @@ function SettingsDrawer({ me, profile, adminUser, onClose, onOpenChat, onOpenAdm
     <PanelHeader title={t('settings')} onBack={onClose} />
     <div className="settings-main-content">
       <button className="setting-row" onClick={() => setPanel('editProfile')}><User /> {t('profile')} <span className="row-end">›</span></button>
-      <button className="setting-row" onClick={() => setPanel('myStatus')}><ImageIcon /> {t('status')} <span className="row-end status-text">{hasMyStatus ? t('statusSet') : t('statusAdd')}</span></button>
       {adminUser && <button className="setting-row" onClick={() => { onOpenChat(adminUser); onClose(); }}><ShieldCheck /> {t('directChatAdmin')} <span className="row-end">›</span></button>}
       <button className="setting-row" onClick={() => setPanel('language')}><MessagesSquare /> {t('language')} <span className="row-end status-text">{LANGUAGES.find(l => l.code === lang)?.label}</span></button>
       <button className="setting-row" onClick={() => setPanel('theme')}><LayoutGrid /> {t('theme')} <span className="row-end status-text">{theme === 'light' ? t('themeLight') : theme === 'dark' ? t('themeDark') : t('themeSystem')}</span></button>
@@ -1893,7 +1675,7 @@ export default function App() {
         setMe(user);
         if (user) {
           setProfileLoaded(false);
-          onValue(ref(db, `users/${user.uid}`), s => { setProfile(s.val()); setProfileLoaded(true); });
+          onValue(ref(db, `users/${user.uid}`), s => { setProfile(s.val()); setProfileLoaded(true); }, () => { setProfile(null); setProfileLoaded(true); });
           // The ban check is a network round-trip (get(), not a cached
           // listener) -- awaiting it here used to block the very first
           // render on every cold start, and on a slow/still-connecting
