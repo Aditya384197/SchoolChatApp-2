@@ -34,6 +34,11 @@
         ".read": "auth != null && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())",
         ".write": "auth != null && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val()) && !data.exists()",
         ".validate": "newData.isString() && newData.val().length === 44"
+      },
+      "securityVersion": {
+        ".read": "auth != null && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())",
+        ".write": "auth != null && auth.uid === root.child('config').child('adminUid').val() && newData.val() === 'duo-v2'",
+        ".validate": "newData.val() === 'duo-v2'"
       }
     },
     "users": {
