@@ -1388,7 +1388,14 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [bannedMsg, setBannedMsg] = useState('');
   const [exitToast, setExitToast] = useState(false);
+  const [registrationSignal, setRegistrationSignal] = useState(0);
   const isWaiting = loading || (me && !profileLoaded);
+
+  useEffect(() => {
+    const onRegistrationComplete = () => setRegistrationSignal(value => value + 1);
+    window.addEventListener('schoolchat:registration-complete', onRegistrationComplete);
+    return () => window.removeEventListener('schoolchat:registration-complete', onRegistrationComplete);
+  }, []);
 
   useEffect(() => {
     if (!isWaiting) { setSlowHint(false); return undefined; }
@@ -1423,6 +1430,13 @@ export default function App() {
       if (settled) return;
       settled = true;
       unsub = onAuthStateChanged(auth, user => {
+        if (user && localStorage.getItem('schoolChatSignupPending') === '1') {
+          setMe(null);
+          setProfile(null);
+          setProfileLoaded(true);
+          setLoading(false);
+          return;
+        }
         setMe(user);
         if (user) {
           setProfileLoaded(false);
@@ -1452,7 +1466,7 @@ export default function App() {
 
     auth.authStateReady().then(() => { clearTimeout(readyTimeout); attach(); });
     return () => { clearTimeout(readyTimeout); unsub && unsub(); };
-  }, []);
+  }, [registrationSignal]);
 
   let content;
   if (firebaseInitError) {
