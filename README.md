@@ -15,8 +15,8 @@ School Chat is now configured as a private, one-to-one messenger for **exactly t
 
 ## Important privacy notes
 
-- The new Realtime Database rules limit normal app access to the owner and the single invited partner. They also deny access to the old `adminMirror` transcript path.
-- **Deploy the updated `database.rules.json` before using this version.** Updating the repository does not automatically update Firebase Console rules.
+- The new Realtime Database rules limit normal app access to the owner and the single invited partner. They also deny access to the old `adminMirror` transcript path. Historical `adminMirror` data is not automatically erased; remove that old node manually in Firebase Console if you want to purge those legacy copies.
+- **Deploy the updated `database.rules.json` before using this version.** Updating the repository does not automatically update Firebase Console rules. The v2 app checks `config/securityVersion`; only the owner can set `duo-v2` after the new rules are active, and the chat stays locked until that check succeeds.
 - New attachments are encrypted on-device with AES-GCM before being uploaded to the existing anonymous Catbox host. The shared 256-bit media key is readable only by the two members under the new database rules. This protects the file from someone who only obtains the Catbox URL, but it is **not E2EE** because the key is stored in Realtime Database and the Firebase project owner can access it. Catbox still sees upload timing/size, and the encrypted object cannot be remotely deleted by this app. Older uploads from previous versions were not encrypted and remain public-by-URL.
 - Voice calling currently uses public STUN servers only. Some mobile networks may need a TURN relay; call success must be checked between two real devices.
 - Notifications are local while the app is running. Reliable notifications after the app is force-stopped still need a push-notification backend.
