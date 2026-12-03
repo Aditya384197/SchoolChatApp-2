@@ -17,6 +17,7 @@ export function getAttachmentKind(file) {
   if (file.type?.startsWith('image/')) return 'image';
   if (file.type?.startsWith('video/')) return 'video';
   const ext = extensionOf(file.name);
+  if (file.type?.startsWith('audio/') || ['m4a', 'mp3', 'wav', 'ogg', 'opus', 'aac', '3gp'].includes(ext)) return 'audio';
   if (file.type === 'application/pdf' || ext === 'pdf') return 'file';
   if (file.type === 'application/octet-stream' || ext === 'bin') return 'file';
   return null;
@@ -74,7 +75,7 @@ function readAsDataUrl(file) {
 export async function uploadFileToCatbox(file, onProgress) {
   if (!Capacitor.isNativePlatform()) throw new Error('File uploads are available in the Android app.');
   if (!file) throw new Error('Please choose a file.');
-  if (!isSupportedAttachment(file)) throw new Error('Supported files: images, videos, PDF and .bin.');
+  if (!isSupportedAttachment(file)) throw new Error('Supported files: images, videos, audio, PDF and .bin.');
 
   const prepared = await compressImage(file);
   if (prepared.size > MAX_UPLOAD_BYTES) throw new Error('File is larger than 15 MB.');
