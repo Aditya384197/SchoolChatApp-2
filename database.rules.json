@@ -15,12 +15,12 @@
       },
       "inviteCode": {
         ".read": "auth != null && auth.uid === root.child('config').child('adminUid').val()",
-        ".write": "auth != null && auth.uid === root.child('config').child('adminUid').val() && !root.child('config').child('partnerUid').exists()",
+        ".write": "auth != null && auth.uid === root.child('config').child('adminUid').val() && (!root.child('config').child('partnerUid').exists() || !newData.exists())",
         ".validate": "!newData.exists() || (newData.isString() && newData.val().matches(/^DUO(-[A-F0-9]{4}){6}$/))"
       },
       "inviteExpiresAt": {
         ".read": "auth != null && auth.uid === root.child('config').child('adminUid').val()",
-        ".write": "auth != null && auth.uid === root.child('config').child('adminUid').val() && !root.child('config').child('partnerUid').exists()",
+        ".write": "auth != null && auth.uid === root.child('config').child('adminUid').val() && (!root.child('config').child('partnerUid').exists() || !newData.exists())",
         ".validate": "!newData.exists() || (newData.isNumber() && newData.val() > now && newData.val() <= now + 86400000)"
       },
       "redeemRequests": {
@@ -35,7 +35,7 @@
       "$uid": {
         ".read": "auth != null && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())",
         ".write": "auth != null && auth.uid === $uid && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())",
-        ".validate": "!newData.exists() || (newData.hasChildren(['name','email','role']) && newData.child('name').isString() && newData.child('name').val().length <= 60 && newData.child('email').isString() && (newData.child('role').val() === 'admin' || newData.child('role').val() === 'user'))",
+        ".validate": "!newData.exists() || (newData.hasChildren(['name','email','role']) && newData.child('name').isString() && newData.child('name').val().length <= 60 && newData.child('email').isString() && newData.child('role').val() === (auth.uid === root.child('config').child('adminUid').val() ? 'admin' : 'user'))",
         "unread": {
           "$chatId": {
             ".read": "auth != null && auth.uid === $uid",
