@@ -35,15 +35,13 @@ Do not share the invite code publicly. Treat it like a short-lived account invit
 - The current ICE configuration is STUN-only. Some mobile-carrier/NAT combinations will require a TURN service before calls can be considered reliable.
 - Local notifications work while the app process is active. A reliable incoming-call alert after force-stop/termination requires a push backend.
 
-## Attachment privacy warning
+## Attachment privacy
 
-The current `src/lib/media.js` still uploads files through the existing anonymous Catbox bridge. Those objects are public-by-URL; possession of the URL may be sufficient to view them, and anonymous uploads cannot be deleted by this app. This is **not suitable for sensitive private media**. The database rules protect the message record, but cannot make a third-party public file URL private.
+New image, video, audio and file attachments are encrypted on the device with AES-256-GCM before upload. The app creates a random 256-bit media key and stores it at `config/mediaKey`. The current Realtime Database rules allow only the two paired member UIDs to read it, and only allow the first creation (no client-side replacement). Each attachment stores its random 96-bit IV in the corresponding chat message as `mediaIv`. Catbox receives only ciphertext; the app downloads and decrypts it inside the chat UI.
 
-Until private authenticated media storage is implemented and tested, use only non-sensitive attachments or share Instagram Reel URLs as ordinary chat text. Instagram link sharing should not be treated as downloading/rehosting the Reel.
+This is an at-rest / public-link protection layer, **not End-to-End Encryption**: the media key is held in the Firebase Realtime Database, so the Firebase project owner or anyone with database-owner access can access it. Catbox can still observe upload timing and encrypted file size. Anonymous Catbox objects cannot be remotely deleted by this app. Older uploads from School Chat 1.5 and earlier were not encrypted and remain public-by-URL; do not treat them as private.
 
-## Encryption
-
-The existing optional Privacy Password / locked-message feature is retained. Ordinary text messages and ordinary uploaded media are not end-to-end encrypted. Do not describe the standard chat as E2EE.
+The optional Privacy Password / locked-message feature continues to use its separate ECDH/AES-GCM scheme. Ordinary text messages are not E2EE. Instagram Reel sharing sends a link; it does not download or rehost the Reel.
 
 ## Verify on two real Android devices
 
