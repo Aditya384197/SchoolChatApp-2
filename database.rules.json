@@ -92,7 +92,7 @@
       "$uid": {
         ".read": "auth != null && auth.uid === $uid && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())",
         "$callId": {
-          ".write": "auth != null && ((auth.uid === $uid && !newData.exists()) || (newData.exists() && newData.child('receiverId').val() === $uid && newData.child('callerId').val() === auth.uid && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())))",
+          ".write": "auth != null && ((auth.uid === $uid && (!newData.exists() || (newData.child('callerId').val() === data.child('callerId').val() && newData.child('receiverId').val() === $uid && newData.child('notified').isBoolean()))) || (!data.exists() && newData.exists() && newData.child('receiverId').val() === $uid && newData.child('callerId').val() === auth.uid && (auth.uid === root.child('config').child('adminUid').val() || auth.uid === root.child('config').child('partnerUid').val())))",
           ".validate": "newData.hasChildren(['callerId','receiverId','createdAt','notified']) && newData.child('createdAt').isNumber() && newData.child('notified').isBoolean()"
         }
       }
