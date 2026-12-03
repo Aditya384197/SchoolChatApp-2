@@ -432,7 +432,7 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
         recorderRef.current = null;
         if (blob.size > 0 && blob.size <= 15 * 1024 * 1024) {
           const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm';
-          const file = new File([blob], \`voice-note-\${Date.now()}.\${ext}\`, { type: blob.type || 'audio/webm' });
+          const file = new File([blob], `voice-note-${Date.now()}.${ext}`, { type: blob.type || 'audio/webm' });
           if (attachmentPreview) URL.revokeObjectURL(attachmentPreview);
           setAttachmentFile(file);
           setAttachmentKind('audio');
