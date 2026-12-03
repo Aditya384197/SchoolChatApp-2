@@ -13,9 +13,9 @@ This is an update of the existing SchoolChatApp-2 repository. The app is restric
 1. Open Firebase Console → Realtime Database → Rules.
 2. Replace the current rules with the complete contents of `database.rules.json` from this repository.
 3. Publish the rules.
-4. Do not install/use the Duo APK against the old broad multi-user rules.
+4. Do not install/use the Duo APK against the old broad multi-user rules. The v2 app checks `config/securityVersion`; after the new rules are live, the owner will write the fixed `duo-v2` marker automatically. The app will block chat until that marker can be verified.
 
-The new rules use `config/adminUid` and `config/partnerUid` as the only two membership slots. If `config/adminUid` already contains the original owner UID, it remains in place. The old admin transcript path is denied. Existing multi-user contacts/status data is no longer shown by the Duo home screen.
+The new rules use `config/adminUid` and `config/partnerUid` as the only two membership slots. If `config/adminUid` already contains the original owner UID, it remains in place. The old admin transcript path is denied to app clients, but historical `adminMirror` copies are not automatically deleted; remove that node manually in Firebase Console to purge them. Existing multi-user contacts/status data is no longer shown by the Duo home screen.
 
 ## Pair the two accounts
 
