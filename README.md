@@ -45,3 +45,17 @@ A successful run creates the `school-chat-debug-apk` artifact. It is a debug APK
 - Android 10+ (API 29+) intended
 - Package: `com.aditya.schoolchat`
 - Build target: debug APK
+
+
+## Offline Testing Edition (testing branch)
+
+The `testing` branch builds a separate Android APK named `school-chat-testing-apk`.
+
+- Opens directly: no sign-up, email, password, invite code, or Firebase session.
+- Uses local demo messages and profile/settings stored on this device only.
+- Chat text, sample status, profile edits, theme and language controls are interactive.
+- Attachment selection and call screens are UI simulations. No file is uploaded and no real voice/video call is made.
+- No Firebase connection is initialized or used by the testing app.
+- Reset demo data from Settings to restore the sample conversation.
+
+Pushes to `testing` trigger the testing APK workflow. The production Firebase edition remains on `main`.

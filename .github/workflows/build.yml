@@ -3,7 +3,7 @@ name: Build School Chat APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, testing ]
 
 permissions:
   contents: read
@@ -45,6 +45,8 @@ jobs:
         run: npm install --no-audit --no-fund --legacy-peer-deps
 
       - name: Build web app
+        env:
+          VITE_DEMO_MODE: ${{ github.ref_name == 'testing' && 'true' || 'false' }}
         run: npm run build
 
       - name: Setup Python
@@ -290,6 +292,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: school-chat-debug-apk
+          name: ${{ github.ref_name == 'testing' && 'school-chat-testing-apk' || 'school-chat-debug-apk' }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
