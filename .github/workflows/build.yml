@@ -106,7 +106,7 @@ jobs:
           source = gradle.read_text(encoding='utf-8')
           source, code_count = re.subn(r'(?m)^(\s*versionCode\s*(?:=\s*)?)\d+',
                                        rf'\g<1>{version_code}', source, count=1)
-          source, name_count = re.subn(r'(?m)^(\s*versionName\s*(?:=\s*)?).*
+          source, name_count = re.subn(r'(?m)^(\s*versionName\s*(?:=\s*)?).*', lambda item: item.group(1) + '"' + version + '"', source, count=1)
           if code_count != 1 or name_count != 1:
               raise SystemExit('Could not safely set versionCode/versionName in Android Gradle.')
           gradle.write_text(source, encoding='utf-8')
