@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { onValue, ref, update } from 'firebase/database';
+import { get, onValue, ref, set, update } from 'firebase/database';
 import {
   ArrowLeft, MessageCircle, Search, Send, Phone, PhoneOff, Mic, MicOff, ImagePlus,
   ShieldCheck, Users, X, LayoutGrid, MessagesSquare, Info, Camera,
@@ -1123,6 +1123,9 @@ function AppShell({ me, profile }) {
   const [ownerUid, setOwnerUid] = useState(null);
   const [partnerUid, setPartnerUid] = useState(null);
   const [pairReady, setPairReady] = useState(false);
+  const [securityReady, setSecurityReady] = useState(false);
+  const [securityError, setSecurityError] = useState('');
+  const [securityCheck, setSecurityCheck] = useState(0);
   const [peerProfile, setPeerProfile] = useState(null);
   const [peerProfileReady, setPeerProfileReady] = useState(false);
   const [chatUser, setChatUser] = useState(null);
@@ -1154,10 +1157,44 @@ function AppShell({ me, profile }) {
     return () => { stopOwner(); stopPartner(); };
   }, [me.uid]);
 
+  useEffect(() => {
+    if (!pairReady) return undefined;
+    let live = true;
+    setSecurityReady(false);
+    setSecurityError('');
+    (async () => {
+      try {
+        const versionRef = ref(db, 'config/securityVersion');
+        let snapshot = await get(versionRef);
+        if (snapshot.val() !== 'duo-v2') {
+          if (ownerUid !== me.uid) {
+            throw new Error('Owner को पहले Firebase में नए private rules publish करने होंगे।');
+          }
+          // This write is deliberately denied by the old multi-user rules.
+          // The app opens only after the Duo rules are actually deployed.
+          await set(versionRef, 'duo-v2');
+          snapshot = await get(versionRef);
+        }
+        if (snapshot.val() !== 'duo-v2') {
+          throw new Error('Duo security version verify नहीं हुआ।');
+        }
+        if (live) setSecurityReady(true);
+      } catch {
+        if (live) setSecurityError('Private security rules अभी सक्रिय नहीं हैं। Firebase Console → Realtime Database → Rules में इस repository की database.rules.json प्रकाशित करें, फिर Retry दबाएँ।');
+      }
+    })();
+    return () => { live = false; };
+  }, [pairReady, ownerUid, me.uid, securityCheck]);
+
   const isOwner = ownerUid === me.uid || profile.role === 'admin';
   const peerUid = ownerUid === me.uid ? partnerUid : (partnerUid === me.uid ? ownerUid : null);
 
   useEffect(() => {
+    if (!securityReady) {
+      setPeerProfile(null);
+      setPeerProfileReady(false);
+      return undefined;
+    }
     if (!peerUid) {
       setPeerProfile(null);
       setPeerProfileReady(true);
@@ -1171,20 +1208,26 @@ function AppShell({ me, profile }) {
       setPeerProfile(null);
       setPeerProfileReady(true);
     });
-  }, [peerUid]);
+  }, [peerUid, securityReady]);
 
-  useEffect(() => startPresence(me.uid), [me.uid]);
+  useEffect(() => {
+    if (!securityReady) return undefined;
+    return startPresence(me.uid);
+  }, [me.uid, securityReady]);
   useEffect(() => {
     prepareNotifications().then(setNotificationsReady).catch(() => setNotificationsReady(false));
   }, []);
 
-  useEffect(() => onValue(ref(db, `users/${me.uid}/unread`), snap => {
-    setUnread(snap.val() || {});
-  }), [me.uid]);
+  useEffect(() => {
+    if (!securityReady) return undefined;
+    return onValue(ref(db, `users/${me.uid}/unread`), snap => {
+      setUnread(snap.val() || {});
+    });
+  }, [me.uid, securityReady]);
 
   const chatId = peerUid ? chatIdFor(me.uid, peerUid) : null;
   useEffect(() => {
-    if (!chatId) { setLastMessage(null); setChatLoadError(''); return undefined; }
+    if (!securityReady || !chatId) { setLastMessage(null); setChatLoadError(''); return undefined; }
     let first = true;
     return listenMessages(chatId, list => {
       setLastMessage(list[list.length - 1] || null);
@@ -1202,7 +1245,7 @@ function AppShell({ me, profile }) {
       }
       first = false;
     }, () => setChatLoadError('Messages अभी लोड नहीं हो पाए। Internet connection जाँचें।'));
-  }, [chatId, me.uid, peerUid, peerProfile?.name, notificationsReady]);
+  }, [chatId, me.uid, peerUid, peerProfile?.name, notificationsReady, securityReady]);
 
   async function generateInvite() {
     setInviteError('');
@@ -1235,6 +1278,22 @@ function AppShell({ me, profile }) {
       {voiceCall.activeCall && <ActiveVoiceCall call={voiceCall.activeCall} remoteStream={voiceCall.remoteStream} muted={voiceCall.muted} onToggleMute={voiceCall.toggleMute} onHangUp={voiceCall.hangUp} />}
     </>
   );
+
+  if (!pairReady) {
+    return <div className="splash"><img src="/school-chat-icon.png" alt="" /><span>Private space तैयार हो रहा है…</span></div>;
+  }
+
+  if (!securityReady) {
+    return (
+      <div className="splash config-error">
+        <img src="/school-chat-icon.png" alt="School Chat" />
+        <h2>Security setup required</h2>
+        <p>{securityError || 'Firebase Duo security rules की जाँच हो रही है…'}</p>
+        <button className="primary" onClick={() => setSecurityCheck(value => value + 1)}>Retry security check</button>
+        <button className="link" onClick={() => logout().catch(() => {})}>Sign out</button>
+      </div>
+    );
+  }
 
   if (chatUser) {
     return (
