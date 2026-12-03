@@ -1064,6 +1064,11 @@ function AppShell({ me, profile }) {
             </button>
             {chatLoadError && <p className="error">{chatLoadError}</p>}
           </>
+        ) : peerUid ? (
+          <section className="card auth-card">
+            <h2>Invite accepted</h2>
+            <p className="muted">दूसरा account जुड़ चुका है। उसकी profile setup पूरी होते ही private chat दिखाई देगी।</p>
+          </section>
         ) : isOwner ? (
           <section className="card auth-card">
             <div className="brand-image" aria-hidden="true">✦</div>
