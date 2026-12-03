@@ -1,50 +1,55 @@
-# SchoolChat — Voice Call & Image Sharing Setup
+# School Chat Duo — Firebase and device setup
 
-This version adds one-to-one voice calling with WebRTC and Firebase Realtime Database signaling, plus chat image uploads through Firebase Storage.
+This is an update of the existing SchoolChatApp-2 repository. The app is restricted to an owner and one invited partner.
 
-## Firebase console
+## Required Firebase services
 
-1. Keep **Authentication → Email/Password** enabled.
-2. Make sure **Realtime Database** and **Storage** are enabled for the same Firebase project.
-3. Deploy the included `database.rules.json` as the Realtime Database rules.
-4. Deploy the included `storage.rules` as the Storage rules.
+- Firebase Authentication: Email/Password
+- Firebase Realtime Database: existing `schoolchatapp-2cc47` database
+- Existing Android/Capacitor app registration
 
-## Voice calls
+## Publish the security rules first
 
-The app uses:
+1. Open Firebase Console → Realtime Database → Rules.
+2. Replace the current rules with the complete contents of `database.rules.json` from this repository.
+3. Publish the rules.
+4. Do not install/use the Duo APK against the old broad multi-user rules.
 
-- WebRTC for the actual audio connection.
-- Firebase Realtime Database under `/calls/{chatId}` for offer/answer/ICE-candidate signaling.
-- Google public STUN: `stun:stun.l.google.com:19302`.
-- Android `RECORD_AUDIO` and `MODIFY_AUDIO_SETTINGS` permissions are injected by the GitHub Actions APK workflow.
+The new rules use `config/adminUid` and `config/partnerUid` as the only two membership slots. If `config/adminUid` already contains the original owner UID, it remains in place. The old admin transcript path is denied. Existing multi-user contacts/status data is no longer shown by the Duo home screen.
 
-STUN does not guarantee connectivity through every restrictive NAT/firewall. The current version is intentionally STUN-only so it needs no extra paid/server infrastructure. A TURN server can be added later for difficult networks without changing the chat data model.
+## Pair the two accounts
 
-## Image sharing
+1. The owner signs in using the email configured in `src/adminAccess.js`.
+2. If no owner UID exists yet, the pre-authorized email can claim the empty owner slot.
+3. The owner creates a one-time invite code. It expires after 24 hours.
+4. The partner installs the app, creates an account and enters that invite code.
+5. The database accepts only one partner UID. Additional accounts cannot join through this flow.
 
-Chat images are uploaded to:
+Do not share the invite code publicly. Treat it like a short-lived account invitation.
 
-`chatMedia/{chatId}/{uid}/{messageId}`
+## Existing chat and calling features
 
-Images larger than about 2.5 MB are compressed client-side before upload; the final allowed size is 8 MB.
+- Live text chat is stored in Realtime Database under the single deterministic chat path.
+- Delivery and seen receipts update the original message; the receiver cannot rewrite its sender or message content.
+- Voice calls use WebRTC with Firebase Realtime Database signaling.
+- The current ICE configuration is STUN-only. Some mobile-carrier/NAT combinations will require a TURN service before calls can be considered reliable.
+- Local notifications work while the app process is active. A reliable incoming-call alert after force-stop/termination requires a push backend.
 
-## Important Android/WebView note
+## Attachment privacy warning
 
-Microphone access must be granted by the Android operating system when requested. WebRTC microphone capture also requires a secure context in browser environments; the native Capacitor Android app runs through its local app origin.
+The current `src/lib/media.js` still uploads files through the existing anonymous Catbox bridge. Those objects are public-by-URL; possession of the URL may be sufficient to view them, and anonymous uploads cannot be deleted by this app. This is **not suitable for sensitive private media**. The database rules protect the message record, but cannot make a third-party public file URL private.
 
-## Current limitations
+Until private authenticated media storage is implemented and tested, use only non-sensitive attachments or share Instagram Reel URLs as ordinary chat text. Instagram link sharing should not be treated as downloading/rehosting the Reel.
 
-Incoming-call listening works while the app process is running. Full incoming-call alerts after the app has been force-stopped or completely terminated would require a push-notification backend (for example Firebase Cloud Messaging) and is intentionally not part of this version.
+## Encryption
 
+The existing optional Privacy Password / locked-message feature is retained. Ordinary text messages and ordinary uploaded media are not end-to-end encrypted. Do not describe the standard chat as E2EE.
 
-## 1.5.0 media hosting
+## Verify on two real Android devices
 
-Chat images/videos/PDF/.bin attachments and image/video statuses up to 15 MB are uploaded anonymously to Catbox through a native Android bridge. The Firebase Storage bucket is no longer used for these uploads. Catbox's anonymous files are public-by-URL and are intended to remain available; deleting a chat/status record in Firebase does not delete the Catbox object because anonymous uploads do not provide an app-side deletion credential. Catbox currently documents a 200 MB upload limit and anonymous uploads through `fileToUpload`.
-
-
-## 1.5.0 file hosting
-Chat attachments and image/video statuses are no longer uploaded to Firebase Storage. Android uses the native Capacitor `CatboxUploader` plugin to send images, videos, PDFs and `.bin` files up to 15 MB to Catbox, then the returned `https://files.catbox.moe/...` URL is stored in Realtime Database. This avoids Firebase Storage quota use for these media objects.
-
-Because anonymous Catbox files are public by URL, do not use this path for passwords, private documents, school records, or other sensitive material. Deleting a message/status from Firebase does not delete the anonymous Catbox object.
-
-The Android build workflow is intentionally delivered as `.github/workflows/build.yml`, while the application source lives in the sibling `SchoolChatApp/` directory so the ZIP opens as two top-level folders.
+- Owner login and partner invite redemption.
+- A third unrelated Firebase account cannot read the private user/chat paths.
+- Text messages, typing, online presence, receipts and reconnect behavior.
+- Microphone permission, call accept/decline, mute, speaker and Bluetooth routing.
+- Incoming call behavior when app is backgrounded and when force-stopped.
+- Attachment URL exposure is understood before sharing anything sensitive.
