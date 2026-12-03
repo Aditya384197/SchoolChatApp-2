@@ -4,7 +4,7 @@
     ".write": false,
     "config": {
       "adminUid": {
-        ".read": "auth != null && (auth.uid === data.val() || auth.uid === root.child('config').child('partnerUid').val())",
+        ".read": "auth != null && (auth.uid === data.val() || auth.uid === root.child('config').child('partnerUid').val() || (!data.exists() && auth.token.email === 'py409537@gmail.com'))",
         ".write": "auth != null && !data.exists() && newData.val() === auth.uid && auth.token.email === 'py409537@gmail.com'",
         ".validate": "newData.isString()"
       },
