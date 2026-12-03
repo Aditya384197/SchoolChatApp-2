@@ -1,7 +1,10 @@
 import {
+  endBefore,
+  get,
   increment,
   limitToLast,
   onValue,
+  orderByKey,
   push,
   query,
   ref,
@@ -14,9 +17,10 @@ import { db } from '../firebase';
 export const chatIdFor = (a, b) => [a, b].sort().join('_');
 
 const LIVE_MESSAGE_WINDOW = 80;
+export const MESSAGE_PAGE_SIZE = LIVE_MESSAGE_WINDOW;
 
 export function listenMessages(chatId, callback, onError) {
-  const r = query(ref(db, `chats/${chatId}/messages`), limitToLast(LIVE_MESSAGE_WINDOW));
+  const r = query(ref(db, `chats/${chatId}/messages`), orderByKey(), limitToLast(LIVE_MESSAGE_WINDOW));
   return onValue(r, snap => {
     const data = snap.val() || {};
     const list = Object.entries(data)
@@ -24,6 +28,22 @@ export function listenMessages(chatId, callback, onError) {
       .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
     callback(list);
   }, error => onError?.(error));
+}
+
+export async function loadOlderMessages(chatId, beforeMessageId) {
+  if (!chatId || !beforeMessageId) return { messages: [], hasMore: false };
+  const olderQuery = query(
+    ref(db, `chats/${chatId}/messages`),
+    orderByKey(),
+    endBefore(beforeMessageId),
+    limitToLast(MESSAGE_PAGE_SIZE)
+  );
+  const snapshot = await get(olderQuery);
+  const data = snapshot.val() || {};
+  const messages = Object.entries(data)
+    .map(([id, message]) => ({ id, ...message }))
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  return { messages, hasMore: messages.length === MESSAGE_PAGE_SIZE };
 }
 
 // The two participants are fixed in config. Client-created participant lists
