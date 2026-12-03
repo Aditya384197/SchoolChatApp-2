@@ -57,6 +57,7 @@ export async function sendMessage(chatId, senderId, receiverId, text = '', optio
     ...(options.fileName ? { fileName: options.fileName } : {}),
     ...(options.fileType ? { fileType: options.fileType } : {}),
     ...(options.fileSize ? { fileSize: Number(options.fileSize) } : {}),
+    ...(options.mediaIv ? { mediaIv: options.mediaIv } : {}),
     ...(options.lock ? { lock: options.lock } : {}),
     createdAt,
     delivered: false,
