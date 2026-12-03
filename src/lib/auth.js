@@ -117,7 +117,11 @@ export async function completeRegistration({ uid, email, name, phone, avatar, ph
 }
 
 export async function isBanned(uid) {
-  return !(await isDuoMember(uid));
+  try {
+    return !(await isDuoMember(uid));
+  } catch {
+    return true;
+  }
 }
 
 export async function updateOwnProfile(uid, { name, phone, avatar, photoUrl }) {
@@ -139,7 +143,9 @@ export async function updateOwnProfile(uid, { name, phone, avatar, photoUrl }) {
 
 export async function login(email, password) {
   const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-  if (!await isDuoMember(cred.user.uid)) {
+  let member = false;
+  try { member = await isDuoMember(cred.user.uid); } catch { member = false; }
+  if (!member) {
     await signOut(auth);
     throw new Error('यह खाता इस निजी चैट में शामिल नहीं है। मालिक से Invite Code लेकर जुड़ें।');
   }
