@@ -1,1 +1,47 @@
-School Chat
+# School Chat — Duo Edition (v2.0)
+
+School Chat is now configured as a private, one-to-one messenger for **exactly two approved Firebase accounts**. This is the next version of the existing SchoolChatApp-2 project; it does not create a separate app or Firebase project.
+
+## Included in the Duo edition
+
+- Firebase email/password sign-in.
+- One owner account and one partner account.
+- Owner-generated, one-time invite code with a 24-hour expiry.
+- One private conversation only; public user discovery and contact search are removed from the main app.
+- Live text messages, delivery/read receipts, typing indicator and online/last-seen presence.
+- Existing profile name/photo/avatar, app lock and optional locked-message feature.
+- Existing WebRTC voice calling and local foreground notifications.
+- Existing Android Capacitor app and GitHub Actions APK build.
+
+## Important privacy notes
+
+- The new Realtime Database rules limit normal app access to the owner and the single invited partner. They also deny access to the old `adminMirror` transcript path.
+- **Deploy the updated `database.rules.json` before using this version.** Updating the repository does not automatically update Firebase Console rules.
+- The current attachment uploader still uses anonymous Catbox links. Anyone who obtains one of those URLs may be able to open the uploaded file, and the app cannot delete the remote Catbox object. Do not use those uploads for sensitive/private photos or documents until private media storage is migrated.
+- Voice calling currently uses public STUN servers only. Some mobile networks may need a TURN relay; call success must be checked between two real devices.
+- Notifications are local while the app is running. Reliable notifications after the app is force-stopped still need a push-notification backend.
+- The optional Privacy Password / locked-message system is a separate encrypted feature. Ordinary chat messages are not end-to-end encrypted.
+
+## First-time setup
+
+1. In Firebase Authentication, enable Email/Password.
+2. Confirm the existing project is `schoolchatapp-2cc47`.
+3. Open Realtime Database → Rules, paste the current repository's `database.rules.json`, and publish it.
+4. Keep the owner email configured in `src/adminAccess.js`. The owner signs in with that account.
+5. From the owner account, create a partner invite and send the code privately. The partner creates an account using that invite.
+6. Test message sending, media limitations and calls on two physical Android devices.
+
+The current rules keep a pre-existing owner UID if one is already saved. If no owner UID exists, only the pre-authorized owner email can claim the owner slot.
+
+## Build
+
+GitHub Actions workflow: [Build School Chat APK](.github/workflows/build.yml)
+
+A successful run creates the `school-chat-debug-apk` artifact. It is a debug APK for installation/testing, not a signed Play Store release.
+
+## Android
+
+- Capacitor 7
+- Android 10+ (API 29+) intended
+- Package: `com.aditya.schoolchat`
+- Build target: debug APK
