@@ -424,6 +424,8 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
         try { recorder.stop(); } catch {}
       };
       recorder.onstop = () => {
+        clearInterval(recordTimerRef.current);
+        setRecording(false);
         const blob = new Blob(recordChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
         recordStreamRef.current?.getTracks?.().forEach(track => track.stop());
         recordStreamRef.current = null;
