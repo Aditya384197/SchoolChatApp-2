@@ -84,6 +84,36 @@ jobs:
           fi
           npx cap sync android
 
+      - name: Apply app version to Android package
+        run: |
+          python - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+
+          version = json.loads(Path('package.json').read_text(encoding='utf-8'))['version']
+          match = re.fullmatch(r'(\\d+)\\.(\\d+)\\.(\\d+)', version)
+          if not match:
+              raise SystemExit(f'Expected stable semver in package.json, got: {version}')
+          major, minor, patch = map(int, match.groups())
+          version_code = major * 1_000_000 + minor * 1_000 + patch
+
+          gradle_files = [Path('android/app/build.gradle'), Path('android/app/build.gradle.kts')]
+          gradle = next((path for path in gradle_files if path.is_file()), None)
+          if gradle is None:
+              raise SystemExit('Android app Gradle file was not generated.')
+
+          source = gradle.read_text(encoding='utf-8')
+          source, code_count = re.subn(r'(?m)^(\\s*versionCode\\s*(?:=\\s*)?)\\d+',
+                                       rf'\\g<1>{version_code}', source, count=1)
+          source, name_count = re.subn(r'(?m)^(\\s*versionName\\s*(?:=\\s*)?)[\\'"]([^\\'"]*)[\\'"]',
+                                       lambda item: item.group(1) + '"' + version + '"', source, count=1)
+          if code_count != 1 or name_count != 1:
+              raise SystemExit('Could not safely set versionCode/versionName in Android Gradle.')
+          gradle.write_text(source, encoding='utf-8')
+          print(f'Android version: {version} (versionCode {version_code})')
+          PY
+
       - name: Add native plugins and configure Android window
         run: |
           python - <<'PY'
