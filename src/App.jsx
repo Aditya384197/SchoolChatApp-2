@@ -11,7 +11,7 @@ import {
 import { auth, db, firebaseInitError } from './firebase';
 import { beginRegistration, completeRegistration, login, logout, isBanned, updateOwnProfile, createPartnerInvite } from './lib/auth';
 import {
-  chatIdFor, clearUnread, listenMessages, ensureChatParticipants, markDelivered, markSeen, sendMessage, createMessageId,
+  chatIdFor, clearUnread, listenMessages, loadOlderMessages, ensureChatParticipants, markDelivered, markSeen, sendMessage, createMessageId,
   deleteMessageForMe, deleteMessageForEveryone, listenHidden, DELETE_WINDOW_MS, clearChat
 } from './lib/chat';
 import { getPhoneContacts, matchAndSaveContacts, normalizePhone } from './lib/contacts';
@@ -404,6 +404,8 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
   const chatId = chatIdFor(me.uid, user.uid);
   const [messages, setMessages] = useState([]);
   const [messagesError, setMessagesError] = useState('');
+  const [hasMoreMessages, setHasMoreMessages] = useState(true);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [hidden, setHidden] = useState({});
   const [text, setText] = useState('');
   const [attachmentFile, setAttachmentFile] = useState(null);
@@ -426,6 +428,8 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
   const [chatUnlocked, setChatUnlocked] = useState(!isChatPinSet(user.uid));
   const [copiedTick, setCopiedTick] = useState(false);
   const listRef = useRef(null);
+  const olderPagesRef = useRef([]);
+  const olderLoadLockRef = useRef(false);
   const inputRef = useRef(null);
   const typingTimer = useRef(null);
   const typingActive = useRef(false);
@@ -519,9 +523,21 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
   useEffect(() => {
     let live = true;
     messagesReadyRef.current = false;
+    olderPagesRef.current = [];
+    olderLoadLockRef.current = false;
+    setHasMoreMessages(true);
+    setLoadingOlder(false);
+    setMessages([]);
     setMessagesError('');
     ensureChatParticipants(chatId, me.uid, user.uid).catch(() => {});
-    const stop = listenMessages(chatId, list => { if (live) { setMessages(list); setMessagesError(''); } }, error => {
+    const stop = listenMessages(chatId, list => {
+      if (!live) return;
+      const merged = new Map();
+      [...olderPagesRef.current, ...list].forEach(message => merged.set(message.id, message));
+      const combined = [...merged.values()].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      setMessages(combined);
+      setMessagesError('');
+    }, error => {
       if (live) setMessagesError(error?.code === 'PERMISSION_DENIED' ? 'Chat access is temporarily unavailable. Reopen the chat or send a message once to initialize it.' : 'Messages could not be loaded right now.');
     });
     return () => { live = false; stop?.(); };
@@ -664,7 +680,49 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
   }
 
   const visibleMessages = messages.filter(m => !hidden[m.id]);
-  function handleScroll(){const el=listRef.current;if(!el)return;setNearBottom(el.scrollHeight-el.scrollTop-el.clientHeight<80);const nodes=[...el.querySelectorAll('[data-message-date]')];let cur='';for(const n of nodes){if(n.offsetTop-el.scrollTop<=90)cur=n.dataset.messageDate||cur;else break}if(cur)setActiveDate(new Date(cur).toLocaleDateString(localeFor(lang),{day:'numeric',month:'long',year:'numeric'}));}
+  async function loadOlderPage() {
+    if (olderLoadLockRef.current || !hasMoreMessages || !messages.length) return;
+    const beforeId = messages[0]?.id;
+    if (!beforeId) { setHasMoreMessages(false); return; }
+    const element = listRef.current;
+    const previousHeight = element?.scrollHeight || 0;
+    olderLoadLockRef.current = true;
+    setLoadingOlder(true);
+    try {
+      const result = await loadOlderMessages(chatId, beforeId);
+      const existing = new Set(olderPagesRef.current.map(message => message.id));
+      const newOlder = result.messages.filter(message => !existing.has(message.id));
+      olderPagesRef.current = [...newOlder, ...olderPagesRef.current];
+      setMessages(previous => {
+        const merged = new Map();
+        [...newOlder, ...previous].forEach(message => merged.set(message.id, message));
+        return [...merged.values()].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      });
+      setHasMoreMessages(result.hasMore);
+      requestAnimationFrame(() => {
+        if (element) element.scrollTop += element.scrollHeight - previousHeight;
+      });
+    } catch {
+      setMessagesError('पुराने messages लोड नहीं हुए। Connection जाँचकर ऊपर फिर जाएँ।');
+    } finally {
+      olderLoadLockRef.current = false;
+      setLoadingOlder(false);
+    }
+  }
+
+  function handleScroll() {
+    const el = listRef.current;
+    if (!el) return;
+    setNearBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
+    if (el.scrollTop < 70 && hasMoreMessages && !loadingOlder) loadOlderPage();
+    const nodes = [...el.querySelectorAll('[data-message-date]')];
+    let current = '';
+    for (const node of nodes) {
+      if (node.offsetTop - el.scrollTop <= 90) current = node.dataset.messageDate || current;
+      else break;
+    }
+    if (current) setActiveDate(new Date(current).toLocaleDateString(localeFor(lang), { day: 'numeric', month: 'long', year: 'numeric' }));
+  }
   function scrollBottom(){listRef.current?.scrollTo({top:listRef.current.scrollHeight,behavior:'smooth'});}
   const selectedMsgs = visibleMessages.filter(m => selectedIds.has(m.id));
   const allSelected = visibleMessages.length > 0 && selectedIds.size === visibleMessages.length;
@@ -757,6 +815,7 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
         />
       )}
       <div className="messages" ref={listRef} onScroll={handleScroll} style={backgroundPatternStyle(background)}>
+        {loadingOlder && <div className="older-messages-loading">पुराने messages लोड हो रहे हैं…</div>}
         {messagesError && !visibleMessages.length && <div className="messages-load-error">{messagesError}</div>}
         {activeDate&&<div className="chat-date-chip">{activeDate}</div>}
         {visibleMessages.map(m => (
