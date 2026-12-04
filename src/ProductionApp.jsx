@@ -6,22 +6,22 @@ import {
   ShieldCheck, Users, X, LayoutGrid, MessagesSquare, Info, Camera,
   Settings as SettingsIcon, Copy, Share2, Video, File as FileIcon, Image as ImageIcon, Type as TypeIcon, Volume2,
   Trash2, CheckSquare, Check, LogOut, User, RefreshCw, Ban, MoreVertical, Lock,
-  ChevronDown, Bluetooth, Smartphone, Pencil
+  ChevronDown, Bluetooth, Smartphone, Pencil, Bell, Timer, ChevronRight
 } from 'lucide-react';
 import { auth, db, firebaseInitError } from './firebase';
 import { beginRegistration, completeRegistration, login, logout, isBanned, updateOwnProfile, createPartnerInvite } from './lib/auth';
 import {
   chatIdFor, clearUnread, listenMessages, loadOlderMessages, ensureChatParticipants, markDelivered, markSeen, sendMessage, createMessageId,
-  deleteMessageForMe, deleteMessageForEveryone, listenHidden, DELETE_WINDOW_MS, clearChat
+  deleteMessageForMe, deleteMessageForEveryone, listenHidden, DELETE_WINDOW_MS, EDIT_WINDOW_MS, DISAPPEAR_OPTIONS, listenDisappearing, setDisappearing, editMessage, scheduleDisappearingCleanup, clearChat
 } from './lib/chat';
 import { getPhoneContacts, matchAndSaveContacts, normalizePhone } from './lib/contacts';
 import { listenKnownContacts, addKnownContact, removeKnownContact, blockUser, unblockUser, findByCode, findByEmail } from './lib/directory';
 import { removeUser } from './lib/admin';
 import { listenTyping, setTyping, startPresence } from './lib/presence';
-import { prepareNotifications, showMessageNotification, listenNotificationActions } from './lib/notifications';
+import { prepareNotifications, checkNotificationPermission, showMessageNotification, listenNotificationActions } from './lib/notifications';
 import { Avatar, AvatarPicker, PhotoPicker, AVATARS } from './components/Profile';
 import { isPinSet, LockScreen, PinPad, clearPin, isChatPinSet, clearChatPin, chatPinKey } from './components/AppLock';
-import { usePrefs, localeFor, LANGUAGES, backgroundPatternStyle } from './context/Prefs';
+import { usePrefs, localeFor, LANGUAGES, THEME_OPTIONS, backgroundPatternStyle } from './context/Prefs';
 import { StatusViewer } from './components/StatusViewer';
 import { postStatus, cleanupExpiredStatus, listenActiveStatusOwners, listenStatus, MAX_ACTIVE_STATUS } from './lib/status';
 import { MediaViewer, ChatImage, VideoThumb } from './components/MediaViewer';
@@ -46,6 +46,13 @@ function formatLastSeen(ts, t, lang) {
   const loc=localeFor(lang); const time=date.toLocaleTimeString(loc,{hour:'2-digit',minute:'2-digit'});
   if(days===0) return `${t('lastSeen')} ${time}`; if(days===1) return `${t('yesterday')} ${time}`;
   return `${t('lastSeen')} ${date.toLocaleDateString(loc,{day:'2-digit',month:'short',year:'numeric'})}, ${time}`;
+}
+
+function useDisappearingCleanup(chatId, messages) {
+  useEffect(() => {
+    if (!chatId || !messages?.length) return undefined;
+    return scheduleDisappearingCleanup(chatId, messages);
+  }, [chatId, messages]);
 }
 
 // Consistent header used by every settings sub-panel/full-screen: back
@@ -307,6 +314,7 @@ function useResolvedMessageMedia(message) {
 }
 
 function MessageBubble({ me, message, chatId, onSeen, onLongPress, selectionMode, selected, onToggleSelect, onOpenMedia, onGoPrivacy }) {
+  const { t } = usePrefs();
   const mine=message.senderId===me.uid, pressTimer=useRef(null);
   const mediaState = useResolvedMessageMedia(message);
   function start(){if(!selectionMode) pressTimer.current=setTimeout(()=>onLongPress(message),500)} function stop(){clearTimeout(pressTimer.current)}
@@ -338,6 +346,7 @@ function MessageBubble({ me, message, chatId, onSeen, onLongPress, selectionMode
     {attachmentType==='video' && attachmentUrl && (displayMediaUrl ? <VideoThumb url={displayMediaUrl} onOpen={e=>openMedia(e,'video')}/> : <div className="private-media-status">{mediaState.error ? 'Private video could not be opened' : 'Opening private video…'}</div>)}
     {attachmentType==='file' && attachmentUrl && (displayMediaUrl ? <a className="message-file" href={displayMediaUrl} target="_blank" rel="noopener noreferrer" onClick={e=>e.stopPropagation()}>📎 <span>{message.fileName||'File'}</span></a> : <div className="private-media-status">{mediaState.error ? 'Private file could not be opened' : 'Opening private file…'}</div>)}
     {attachmentType==='audio' && attachmentUrl && (displayMediaUrl ? <audio className="message-audio" src={displayMediaUrl} controls preload="metadata" onClick={e=>e.stopPropagation()} /> : <div className="private-media-status">{mediaState.error ? 'Voice note could not be opened' : 'Loading voice note…'}</div>)}
+    {message.edited && <small className="message-edited-label">{t('edited')}</small>}
     {message.text&&<MessageText text={message.text} />}
     <div className="message-meta"><span>{message.createdAt?new Date(message.createdAt).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}):'…'}</span>{mine&&<span className={`ticks ${message.seen?'seen':''}`}>{message.delivered?'✓✓':'✓'}</span>}</div>
   </div>
@@ -350,7 +359,7 @@ function MessageInfo({message,me,onClose}){
   const attachmentUrl=message.fileUrl||message.imageUrl||'';
   const displayMediaUrl=message.mediaIv?mediaState.url:attachmentUrl;
   const type=message.type||(message.imageUrl?'image':'text');
-  return <div className="info-overlay" onClick={onClose}><aside className="message-info" onClick={e=>e.stopPropagation()}><PanelHeader title={t('messageInfo')} onBack={onClose}/><div className="info-message-preview">{type==='image'&&displayMediaUrl&&<img src={displayMediaUrl} alt=""/>}{type==='video'&&displayMediaUrl&&<video src={displayMediaUrl} controls playsInline preload="metadata"/>}{type==='file'&&displayMediaUrl&&<a className="message-file" href={displayMediaUrl} target="_blank" rel="noopener noreferrer">📎 <span>{message.fileName||'File'}</span></a>}{type==='audio'&&displayMediaUrl&&<audio className="message-audio" src={displayMediaUrl} controls preload="metadata" />}{message.text&&<MessageText text={message.text} />}<small>{fmt(message.createdAt)}</small></div><div className="info-list"><div><b>{message.senderId===me.uid?t('sent'):t('received')}</b><span>{fmt(message.createdAt)}</span></div><div><b>{t('delivered')}</b><span>{fmt(message.deliveredAt)}</span></div><div><b>{t('seen')}</b><span>{fmt(message.seenAt)}</span></div></div></aside></div>
+  return <div className="info-overlay" onClick={onClose}><aside className="message-info" onClick={e=>e.stopPropagation()}><PanelHeader title={t('messageInfo')} onBack={onClose}/><div className="info-message-preview">{type==='image'&&displayMediaUrl&&<img src={displayMediaUrl} alt=""/>}{type==='video'&&displayMediaUrl&&<video src={displayMediaUrl} controls playsInline preload="metadata"/>}{type==='file'&&displayMediaUrl&&<a className="message-file" href={displayMediaUrl} target="_blank" rel="noopener noreferrer">📎 <span>{message.fileName||'File'}</span></a>}{type==='audio'&&displayMediaUrl&&<audio className="message-audio" src={displayMediaUrl} controls preload="metadata" />}{message.text&&<MessageText text={message.text} />}<small>{fmt(message.createdAt)}</small></div><div className="info-list"><div><b>{message.senderId===me.uid?t('sent'):t('received')}</b><span>{fmt(message.createdAt)}</span></div><div><b>{t('delivered')}</b><span>{fmt(message.deliveredAt)}</span></div><div><b>{t('seen')}</b><span>{fmt(message.seenAt)}</span></div>{message.edited && <div><b>{t('edited')}</b><span>{fmt(message.editedAt)}</span></div>}</div></aside></div>
 }
 
 function BulkDeleteSheet({ canDeleteForEveryone, onClose, onDeleteForMe, onDeleteForEveryone }) {
@@ -418,6 +427,8 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
   const [showDeleteSheet, setShowDeleteSheet] = useState(false);
   const [showChatMenu, setShowChatMenu] = useState(false);
   const [infoMessage, setInfoMessage] = useState(null);
+  const [editingMessage, setEditingMessage] = useState(null);
+  const [disappearAfter, setDisappearAfter] = useState('off');
   const [activeDate, setActiveDate] = useState('');
   const [nearBottom, setNearBottom] = useState(true);
   const [imageSourceOpen, setImageSourceOpen] = useState(false);
@@ -543,6 +554,7 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
     return () => { live = false; stop?.(); };
   }, [chatId, me.uid, user.uid]);
   useEffect(() => listenHidden(me.uid, chatId, setHidden), [chatId, me.uid]);
+  useEffect(() => listenDisappearing(chatId, setDisappearAfter), [chatId]);
   useEffect(() => listenTyping(chatId, setTypingUsers), [chatId]);
   useEffect(() => {
     let active = true;
@@ -612,7 +624,18 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
   async function submit(e) {
     e.preventDefault();
     const value = text.trim();
-    if ((!value && !attachmentFile) || sending) return;
+    if (sending) return;
+    if (editingMessage) {
+      if (!value) return;
+      setSending(true);
+      try {
+        await editMessage(chatId, editingMessage.id, value);
+        setEditingMessage(null); setText(''); setImageError('');
+      } catch (error) { setImageError(error?.message || 'मैसेज एडिट नहीं हो सका।'); }
+      finally { setSending(false); inputRef.current?.focus(); }
+      return;
+    }
+    if (!value && !attachmentFile) return;
     setSending(true);
     setImageError('');
     setText('');
@@ -635,7 +658,8 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
           await sendMessage(chatId, me.uid, user.uid, '', {
             type: 'locked', lock, fileUrl: uploaded.url,
             fileName: prepared.name || file.name, fileType: prepared.type || file.type, fileSize: prepared.size,
-            messageId
+            messageId,
+            expireAfter: disappearAfter
           });
         } else {
           const uploaded = await uploadChatMedia(me.uid, chatId, messageId, file, setUploadPct);
@@ -646,7 +670,8 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
             fileType: uploaded.file.type || file.type || 'application/octet-stream',
             fileSize: uploaded.file.size,
             mediaIv: uploaded.mediaIv,
-            messageId
+            messageId,
+            expireAfter: disappearAfter
           });
         }
       } catch (error) {
@@ -663,7 +688,7 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
       const messageId = createMessageId(chatId);
       try {
         const { lock } = await lockPayload({ senderUid: me.uid, recipientUid: user.uid, chatId, messageId, bytes: new TextEncoder().encode(value), kind: 'text' });
-        await sendMessage(chatId, me.uid, user.uid, '', { type: 'locked', lock, messageId });
+        await sendMessage(chatId, me.uid, user.uid, '', { type: 'locked', lock, messageId, expireAfter: disappearAfter });
       } catch (error) {
         setImageError(error?.message || t('privacyDecryptFailed'));
         setText(value);
@@ -672,7 +697,7 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
       }
     } else {
       try {
-        await sendMessage(chatId, me.uid, user.uid, value);
+        await sendMessage(chatId, me.uid, user.uid, value, { expireAfter: disappearAfter });
       } catch (error) {
         setImageError(error?.message || 'Message नहीं भेजा जा सका। Internet connection जाँचकर फिर कोशिश करें।');
         setText(value);
@@ -687,6 +712,7 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
   }
 
   const visibleMessages = messages.filter(m => !hidden[m.id]);
+  useDisappearingCleanup(chatId, messages);
   async function loadOlderPage() {
     if (olderLoadLockRef.current || !hasMoreMessages || !messages.length) return;
     const beforeId = messages[0]?.id;
@@ -736,6 +762,9 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
   const canDeleteForEveryone = selectedMsgs.length > 0 && selectedMsgs.every(
     m => m.senderId === me.uid && m.createdAt && (Date.now() - m.createdAt < DELETE_WINDOW_MS)
   );
+  const canEditSelected = selectedMsgs.length === 1 && selectedMsgs[0].senderId === me.uid
+    && (selectedMsgs[0].type || 'text') === 'text' && Boolean(selectedMsgs[0].text)
+    && selectedMsgs[0].createdAt && Date.now() - selectedMsgs[0].createdAt < EDIT_WINDOW_MS;
 
   function toggleSelect(id) {
     setSelectedIds(prev => {
@@ -799,6 +828,7 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
           <button className="icon" onClick={selectAll} title={t('selectAll')}><CheckSquare size={20} /></button>
           <button className="icon" onClick={copySelected} title={t('copy')}>{copiedTick ? <Check size={20} /> : <Copy size={20} />}</button>
           <button className="icon" onClick={shareSelected} title={t('share')}><Share2 size={20} /></button>
+          {canEditSelected && <button className="icon" onClick={() => { const m = selectedMsgs[0]; setEditingMessage(m); setText(m.text || ''); clearSelection(); setTimeout(() => inputRef.current?.focus(), 40); }} title={t('editMessage')}><Pencil size={19}/></button>}
           {selectedIds.size===1&&<button className="icon" onClick={()=>setInfoMessage(selectedMsgs[0])} title={t('messageInfo')}><Info size={20}/></button>}
           <button className="icon" onClick={() => setShowDeleteSheet(true)} title={t('delete')}><Trash2 size={20} /></button>
         </header>
@@ -850,6 +880,7 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
           <button type="button" className="icon" onClick={clearChatAttachment} title="Remove"><X size={18} /></button>
         </div>
       )}
+      {editingMessage && <div className="message-edit-banner"><span><b>{t('editMessage')}</b><small>{editingMessage.text}</small></span><button type="button" onClick={() => { setEditingMessage(null); setText(''); setImageError(''); }}><X size={18}/></button></div>}
       <form className="composer" onSubmit={submit}>
         <button type="button" className="icon attach-btn" onClick={() => setImageSourceOpen(true)} title="Attach" disabled={sending}><ImagePlus size={21} /></button>
         <button type="button" className={`icon lock-toggle-btn ${lockOn ? 'active' : ''}`} onClick={() => setLockOn(v => !v)} disabled={sending || recording} title={lockOn ? t('lockToggleOff') : t('lockToggleOn')}><Lock size={19} /></button>
@@ -1136,7 +1167,8 @@ function AppShell({ me, profile }) {
   const [copied, setCopied] = useState(false);
   const [unread, setUnread] = useState({});
   const [lastMessage, setLastMessage] = useState(null);
-  const [notificationsReady, setNotificationsReady] = useState(false);
+  const [notificationsReady, setNotificationsReady] = useState(() => localStorage.getItem('schoolChatNotificationsEnabled') === '1');
+  const [liveMessages, setLiveMessages] = useState([]);
   const [chatLoadError, setChatLoadError] = useState('');
   const goPrivacy = () => { setChatUser(null); setSettings(true); };
   const voiceCall = useVoiceCall({ uid: me.uid, users: peerProfile ? [peerProfile] : [] });
@@ -1215,7 +1247,19 @@ function AppShell({ me, profile }) {
     return startPresence(me.uid);
   }, [me.uid, securityReady]);
   useEffect(() => {
-    prepareNotifications().then(setNotificationsReady).catch(() => setNotificationsReady(false));
+    let live = true;
+    const syncPreference = () => {
+      const enabled = localStorage.getItem('schoolChatNotificationsEnabled') === '1';
+      if (!enabled) { setNotificationsReady(false); return; }
+      checkNotificationPermission().then(allowed => {
+        if (!live) return;
+        setNotificationsReady(allowed);
+        if (!allowed) localStorage.setItem('schoolChatNotificationsEnabled', '0');
+      }).catch(() => { if (live) setNotificationsReady(false); });
+    };
+    syncPreference();
+    window.addEventListener('schoolchat:notification-preference', syncPreference);
+    return () => { live = false; window.removeEventListener('schoolchat:notification-preference', syncPreference); };
   }, []);
 
   useEffect(() => {
@@ -1226,10 +1270,13 @@ function AppShell({ me, profile }) {
   }, [me.uid, securityReady]);
 
   const chatId = peerUid ? chatIdFor(me.uid, peerUid) : null;
+  useDisappearingCleanup(chatId, liveMessages);
   useEffect(() => {
     if (!securityReady || !chatId) { setLastMessage(null); setChatLoadError(''); return undefined; }
     let first = true;
     return listenMessages(chatId, list => {
+      setLiveMessages(list);
+      list.forEach(message => { if (message.receiverId === me.uid && !message.delivered) markDelivered(chatId, message.id).catch(() => {}); });
       setLastMessage(list[list.length - 1] || null);
       setChatLoadError('');
       const latest = list[list.length - 1];
@@ -1314,7 +1361,7 @@ function AppShell({ me, profile }) {
       <header className="topbar">
         <div className="brand-line">
           <Avatar user={profile} size="sm" />
-          <div><b>{t('appName')}</b><small>{peerProfile ? 'Private chat · 2 members' : 'Private space'}</small></div>
+          <div><b>{t('appName')}</b><small>{peerProfile ? (peerProfile.online ? t('online2') : t('offline')) : ''}</small></div>
         </div>
         <button className="icon settings-icon" onClick={() => setSettings(true)} aria-label={t('settings')}>
           <SettingsIcon />{Number(unread[chatId] || 0) > 0 && <span className="badge">{Number(unread[chatId]) > 99 ? '99+' : unread[chatId]}</span>}
@@ -1324,7 +1371,6 @@ function AppShell({ me, profile }) {
       <main className="content">
         {peerProfile ? (
           <>
-            <div className="section-title"><h3>Your private chat</h3><span>2 members only</span></div>
             <button className="user-row" onClick={() => setChatUser(peerProfile)}>
               <Avatar user={peerProfile} />
               <span className="grow user-row-text">
@@ -1376,6 +1422,7 @@ function AppShell({ me, profile }) {
         onOpenMyStatus={() => {}}
         onAddStatus={() => {}}
         hasMyStatus={false}
+        chatId={chatId}
       />}
       {callUi}
     </div>
@@ -1550,17 +1597,45 @@ function ProfileEditPanel({ me, profile, onClose }) {
     </div>
   );
 }
-function SettingsDrawer({ me, profile, adminUser, onClose, onOpenChat, onOpenAdmin, onOpenMyStatus, onAddStatus, hasMyStatus, initialPanel }) {
+function SettingsDrawer({ me, profile, adminUser, onClose, onOpenChat, onOpenAdmin, onOpenMyStatus, onAddStatus, hasMyStatus, initialPanel, chatId }) {
   const { t, lang, setLang, theme, setTheme, background, setBackground } = usePrefs();
   const [panel, setPanel] = useState(initialPanel || 'main');
   const [loggingOut, setLoggingOut] = useState(false);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(() => localStorage.getItem('schoolChatNotificationsEnabled') === '1');
+  const [notificationError, setNotificationError] = useState('');
+  const [disappearAfter, setDisappearAfter] = useState('off');
+  const [disappearBusy, setDisappearBusy] = useState(false);
   const panelRef = useRef(panel);
   useEffect(() => { panelRef.current = panel; }, [panel]);
+  useEffect(() => {
+    if (!chatId) { setDisappearAfter('off'); return undefined; }
+    return listenDisappearing(chatId, setDisappearAfter);
+  }, [chatId]);
   const backHandler = useRef(() => {
     if (panelRef.current !== 'main') setPanel('main');
     else onClose();
   }).current;
   useBackHandler(backHandler);
+
+  async function toggleNotifications() {
+    setNotificationError('');
+    if (notificationsEnabled) {
+      localStorage.setItem('schoolChatNotificationsEnabled', '0'); setNotificationsEnabled(false);
+      window.dispatchEvent(new Event('schoolchat:notification-preference')); return;
+    }
+    const allowed = await prepareNotifications();
+    if (!allowed) { setNotificationError(t('notificationPermissionDenied')); return; }
+    localStorage.setItem('schoolChatNotificationsEnabled', '1'); setNotificationsEnabled(true);
+    window.dispatchEvent(new Event('schoolchat:notification-preference'));
+  }
+
+  async function chooseDisappearAfter(value) {
+    if (!chatId || disappearBusy) return;
+    setDisappearBusy(true);
+    try { await setDisappearing(chatId, value); setDisappearAfter(value); setPanel('main'); }
+    catch (error) { setNotificationError(error?.message || 'सेटिंग सेव नहीं हुई।'); }
+    finally { setDisappearBusy(false); }
+  }
 
   let panelContent;
   if (panel === 'editProfile') panelContent = <>
@@ -1583,10 +1658,32 @@ function SettingsDrawer({ me, profile, adminUser, onClose, onOpenChat, onOpenAdm
   </>;
   else if (panel === 'theme') panelContent = <>
     <PanelHeader title={t('theme')} onBack={() => setPanel('main')} />
-    <div className="theme-options">
-      <button className={theme === 'light' ? 'active' : ''} onClick={() => { setTheme('light'); setPanel('main'); }}>{t('themeLight')}</button>
-      <button className={theme === 'dark' ? 'active' : ''} onClick={() => { setTheme('dark'); setPanel('main'); }}>{t('themeDark')}</button>
-      <button className={theme === 'system' ? 'active' : ''} onClick={() => { setTheme('system'); setPanel('main'); }}>{t('themeSystem')}</button>
+    <div className="theme-grid">
+      {THEME_OPTIONS.map(option => <button key={option.value} className={theme === option.value ? 'active' : ''} onClick={() => { setTheme(option.value); setPanel('main'); }}>
+        <i style={{ background: option.accent }} />
+        <span>{lang === 'en' ? option.labelEn : option.label}</span>
+        {theme === option.value && <Check size={17} />}
+      </button>)}
+    </div>
+  </>;
+  else if (panel === 'notifications') panelContent = <>
+    <PanelHeader title={t('notifications')} onBack={() => setPanel('main')} />
+    <button className="setting-row notification-setting-row" onClick={toggleNotifications}>
+      <Bell size={20}/><span>{t('notifications')}</span>
+      <span className={'switch-track ' + (notificationsEnabled ? 'enabled' : '')}><i/></span>
+      <small>{notificationsEnabled ? t('on') : t('off')}</small>
+    </button>
+    {notificationError && <div className="settings-inline-error">{notificationError}</div>}
+  </>;
+  else if (panel === 'disappearing') panelContent = <>
+    <PanelHeader title={t('disappearingMessages')} onBack={() => setPanel('main')} />
+    <div className="disappearing-options">
+      {DISAPPEAR_OPTIONS.map(option => {
+        const label = option.value === 'seen' ? t('afterSeen') : option.value === '6h' ? t('after6Hours') : option.value === '1d' ? t('after1Day') : option.value === '7d' ? t('after7Days') : t('off');
+        return <button key={option.value} disabled={!chatId || disappearBusy} className={disappearAfter === option.value ? 'active' : ''} onClick={() => chooseDisappearAfter(option.value)}>
+          <span>{label}</span>{disappearAfter === option.value && <Check size={19} />}
+        </button>;
+      })}
     </div>
   </>;
   else if (panel === 'background') panelContent = <>
@@ -1634,15 +1731,12 @@ function SettingsDrawer({ me, profile, adminUser, onClose, onOpenChat, onOpenAdm
   else panelContent = <>
     <PanelHeader title={t('settings')} onBack={onClose} />
     <div className="settings-main-content">
-      <button className="setting-row" onClick={() => setPanel('editProfile')}><User /> {t('profile')} <span className="row-end">›</span></button>
-      {adminUser && <button className="setting-row" onClick={() => { onOpenChat(adminUser); onClose(); }}><ShieldCheck /> {t('directChatAdmin')} <span className="row-end">›</span></button>}
-      <button className="setting-row" onClick={() => setPanel('language')}><MessagesSquare /> {t('language')} <span className="row-end status-text">{LANGUAGES.find(l => l.code === lang)?.label}</span></button>
-      <button className="setting-row" onClick={() => setPanel('theme')}><LayoutGrid /> {t('theme')} <span className="row-end status-text">{theme === 'light' ? t('themeLight') : theme === 'dark' ? t('themeDark') : t('themeSystem')}</span></button>
-      <button className="setting-row" onClick={() => setPanel('background')}><LayoutGrid /> {t('background')} <span className="row-end status-text">{background==='none'?t('backgroundNone'):t('backgroundPattern')}</span></button>
-      <button className="setting-row" onClick={() => setPanel('privacy')}><Lock /> {t('privacy')} <span className="row-end">›</span></button>
-      <button className="setting-row" onClick={() => setPanel('applock')}><ShieldCheck /> {t('appLock')} <span className="row-end status-text">{isPinSet() ? t('on') : t('off')}</span></button>
-      <button className="setting-row" onClick={() => setPanel('update')}><RefreshCw /> {t('update')} <span className="row-end status-text">v{APP_VERSION}</span></button>
-      <button className="setting-row danger" onClick={() => setPanel('logout')}><LogOut /> {t('logout')}</button>
+      <button className="setting-row" onClick={() => setPanel('editProfile')}><User /> <span>{t('profile')}</span><ChevronRight className="row-end"/></button>
+      <button className="setting-row" onClick={() => setPanel('theme')}><LayoutGrid /> <span>{t('theme')}</span><small>{THEME_OPTIONS.find(option => option.value === theme)?.[lang === 'en' ? 'labelEn' : 'label']}</small><ChevronRight className="row-end"/></button>
+      <button className="setting-row" onClick={() => setPanel('language')}><MessagesSquare /> <span>{t('language')}</span><small>{LANGUAGES.find(l => l.code === lang)?.label}</small><ChevronRight className="row-end"/></button>
+      <button className="setting-row" onClick={() => setPanel('notifications')}><Bell /> <span>{t('notifications')}</span><small>{notificationsEnabled ? t('on') : t('off')}</small><ChevronRight className="row-end"/></button>
+      <button className="setting-row" onClick={() => setPanel('disappearing')} disabled={!chatId}><Timer /> <span>{t('disappearingMessages')}</span><small>{disappearAfter === 'seen' ? t('afterSeen') : disappearAfter === '6h' ? t('after6Hours') : disappearAfter === '1d' ? t('after1Day') : disappearAfter === '7d' ? t('after7Days') : t('off')}</small><ChevronRight className="row-end"/></button>
+      <button className="setting-row danger" onClick={() => setPanel('logout')}><LogOut /> <span>{t('logout')}</span><ChevronRight className="row-end"/></button>
     </div>
   </>;
 

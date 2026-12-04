@@ -47,15 +47,15 @@ A successful run creates the `school-chat-debug-apk` artifact. It is a debug APK
 - Build target: debug APK
 
 
-## Offline Testing Edition (testing branch)
+## Testing branch — refreshed Duo messenger (v2.3)
 
-The `testing` branch builds a separate Android APK named `school-chat-testing-apk`.
+The `testing` branch builds the Firebase-backed two-person messenger in a separate `school-chat-testing-apk` artifact. The production `main` branch is not modified by testing-branch work.
 
-- Opens directly: no sign-up, email, password, invite code, or Firebase session.
-- Uses local demo messages and profile/settings stored on this device only.
-- Chat text, sample status, profile edits, theme and language controls are interactive.
-- Attachment selection and call screens are UI simulations. No file is uploaded and no real voice/video call is made.
-- No Firebase connection is initialized or used by the testing app.
-- Reset demo data from Settings to restore the sample conversation.
+- Settings: editable profile name and camera/gallery photo crop, multiple colour themes, language, opt-in Android notification permission, disappearing-message choices and logout.
+- Chat: real one-to-one messages, delivery/read ticks, message information, edit and delete actions, image/audio attachments, voice notes and WebRTC voice call.
+- Disappearing messages are stored per message at send time. Expiration is processed when either app is connected and reconciled again when a participant next opens the chat. This client-only build cannot guarantee server-side expiry while both apps are offline.
+- Notifications request Android permission only after the user enables them. Local notifications can appear while the app has a live Firebase connection; notifications after force-stop/background suspension still require a deployed FCM push backend.
 
-Pushes to `testing` trigger the testing APK workflow. The production Firebase edition remains on `main`.
+**Before installing/testing:** publish the updated `database.rules.json` to Firebase Realtime Database Rules. Repository changes do not deploy Firebase security rules automatically. Test with both approved accounts on two physical Android devices; verify message receipts, media, call quality, permissions and navigation/keyboard insets on-device.
+
+Pushes to `testing` build the testing APK. The production `main` branch remains separate.

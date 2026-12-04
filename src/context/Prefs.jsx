@@ -12,6 +12,18 @@ export const LANGUAGES = [
   { code: 'pa', label: 'ਪੰਜਾਬੀ', locale: 'pa-IN' },
 ];
 
+export const THEME_OPTIONS = [
+  { value: 'light', label: 'लाइट', labelEn: 'Light', accent: '#1769e8', soft: '#eaf2ff', dark: false },
+  { value: 'dark', label: 'डार्क', labelEn: 'Dark', accent: '#4c91ff', soft: '#20385c', dark: true },
+  { value: 'ocean', label: 'ओशन', labelEn: 'Ocean', accent: '#0e929d', soft: '#dff7f7', dark: false },
+  { value: 'violet', label: 'वायलेट', labelEn: 'Violet', accent: '#8054d7', soft: '#f0eaff', dark: false },
+  { value: 'emerald', label: 'एमराल्ड', labelEn: 'Emerald', accent: '#15966a', soft: '#e0f7ed', dark: false },
+  { value: 'rose', label: 'रोज़', labelEn: 'Rose', accent: '#d44778', soft: '#ffedf3', dark: false },
+  { value: 'sunset', label: 'सनसेट', labelEn: 'Sunset', accent: '#d97728', soft: '#fff1df', dark: false },
+  { value: 'midnight', label: 'मिडनाइट', labelEn: 'Midnight', accent: '#6795d8', soft: '#233b61', dark: true },
+  { value: 'system', label: 'सिस्टम', labelEn: 'System', accent: '#64748b', soft: '#e9eef5', dark: null },
+];
+
 export function localeFor(lang) {
   return LANGUAGES.find(l => l.code === lang)?.locale || 'hi-IN';
 }
@@ -43,13 +55,17 @@ function systemPrefersDark() {
 // the phone. We always write an explicit data-theme + color-scheme, so the
 // WebView can never force-darken a page the user set to Light.
 function applyTheme(theme) {
-  const effective = theme === 'system' ? (systemPrefersDark() ? 'dark' : 'light') : theme;
+  const option = THEME_OPTIONS.find(item => item.value === theme) || THEME_OPTIONS[0];
+  const effective = option.dark === null ? (systemPrefersDark() ? 'dark' : 'light') : (option.dark ? 'dark' : 'light');
   const root = document.documentElement;
   root.setAttribute('data-theme', effective);
+  root.setAttribute('data-palette', option.value);
+  root.style.setProperty('--app-accent', option.accent);
+  root.style.setProperty('--app-accent-soft', option.soft);
   root.style.colorScheme = effective === 'dark' ? 'dark' : 'only light';
   const meta = document.querySelector('meta[name="color-scheme"]');
   if (meta) meta.setAttribute('content', effective === 'dark' ? 'dark' : 'only light');
-  document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.setAttribute('content', effective === 'dark' ? '#0f172a' : '#0f6fe8'));
+  document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.setAttribute('content', option.dark ? '#101827' : option.accent));
 }
 
 export function PrefsProvider({ children }) {
@@ -57,7 +73,7 @@ export function PrefsProvider({ children }) {
     const saved = localStorage.getItem('schoolChatLang') || 'en';
     return translations[saved] ? saved : 'en';
   });
-  const [theme, setThemeState] = useState(() => localStorage.getItem('schoolChatTheme') || 'system');
+  const [theme, setThemeState] = useState(() => { const saved = localStorage.getItem('schoolChatTheme') || 'system'; return THEME_OPTIONS.some(item => item.value === saved) ? saved : 'system'; });
   const [background, setBackgroundState] = useState(() => localStorage.getItem('schoolChatBackground') || 'none');
 
   useEffect(() => {

@@ -1,6 +1,11 @@
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 
+export async function checkNotificationPermission() {
+  if (!Capacitor.isNativePlatform()) return false;
+  try { return (await LocalNotifications.checkPermissions()).display === 'granted'; } catch { return false; }
+}
+
 export async function prepareNotifications() {
   if (!Capacitor.isNativePlatform()) return false;
   try {
@@ -34,7 +39,7 @@ export async function prepareNotifications() {
 export async function showMessageNotification({ title, body, id = Date.now(), extra = null }) {
   if (!Capacitor.isNativePlatform()) return;
   try {
-    const ready = await prepareNotifications();
+    const ready = await checkNotificationPermission();
     if (!ready) return;
     await LocalNotifications.schedule({
       notifications: [{

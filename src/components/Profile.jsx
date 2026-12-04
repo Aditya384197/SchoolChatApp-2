@@ -150,13 +150,15 @@ function CropModal({ src, onCancel, onSave }) {
 
 export function PhotoPicker({ photoUrl, onChange }) {
   const { t } = usePrefs();
-  const fileRef = useRef(null);
+  const galleryRef = useRef(null);
+  const cameraRef = useRef(null);
   const [rawSrc, setRawSrc] = useState(null);
+  const [sourceOpen, setSourceOpen] = useState(false);
 
   function handleFile(e) {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
+    if (!file || !file.type.startsWith('image/')) return;
     const reader = new FileReader();
     reader.onload = (ev) => setRawSrc(ev.target.result);
     reader.readAsDataURL(file);
@@ -164,12 +166,20 @@ export function PhotoPicker({ photoUrl, onChange }) {
 
   return (
     <div className="photo-picker">
-      <button type="button" className="photo-preview" onClick={() => fileRef.current?.click()}>
+      <button type="button" className="photo-preview" onClick={() => setSourceOpen(true)}>
         {photoUrl ? <img src={photoUrl} alt="" /> : <span>{t('addPhoto')}</span>}
       </button>
-      {/* capture="user" nudges mobile browsers to offer the front camera alongside gallery */}
-      <input ref={fileRef} type="file" accept="image/*" capture="user" hidden onChange={handleFile} />
+      <input ref={galleryRef} type="file" accept="image/*" hidden onChange={handleFile} />
+      <input ref={cameraRef} type="file" accept="image/*" capture="user" hidden onChange={handleFile} />
       {photoUrl && <button type="button" className="link small" onClick={() => onChange('')}>{t('removePhoto')}</button>}
+      {sourceOpen && <div className="source-overlay photo-source-overlay" onClick={() => setSourceOpen(false)}>
+        <div className="source-card photo-source-card" onClick={e => e.stopPropagation()}>
+          <b>{t('addPhoto')}</b>
+          <button onClick={() => { setSourceOpen(false); cameraRef.current?.click(); }}><span>📷</span>{t('camera')}</button>
+          <button onClick={() => { setSourceOpen(false); galleryRef.current?.click(); }}><span>▧</span>{t('gallery')}</button>
+          <button className="cancel" onClick={() => setSourceOpen(false)}>{t('cancel')}</button>
+        </div>
+      </div>}
       {rawSrc && <CropModal src={rawSrc} onCancel={() => setRawSrc(null)} onSave={(dataUrl) => { onChange(dataUrl); setRawSrc(null); }} />}
     </div>
   );

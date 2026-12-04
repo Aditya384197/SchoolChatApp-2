@@ -79,6 +79,7 @@ export async function sendMessage(chatId, senderId, receiverId, text = '', optio
     ...(options.fileSize ? { fileSize: Number(options.fileSize) } : {}),
     ...(options.mediaIv ? { mediaIv: options.mediaIv } : {}),
     ...(options.lock ? { lock: options.lock } : {}),
+    ...(options.expireAfter && options.expireAfter !== 'off' ? { expireAfter: options.expireAfter } : {}),
     createdAt,
     delivered: false,
     deliveredAt: null,
@@ -129,6 +130,54 @@ export function listenHidden(uid, chatId, callback) {
 }
 
 export const DELETE_WINDOW_MS = 5 * 60 * 1000;
+export const EDIT_WINDOW_MS = 15 * 60 * 1000;
+export const DISAPPEAR_OPTIONS = [
+  { value: 'off', label: 'बंद' },
+  { value: 'seen', label: 'देखते ही' },
+  { value: '6h', label: '6 घंटे बाद' },
+  { value: '1d', label: '1 दिन बाद' },
+  { value: '7d', label: '7 दिन बाद' },
+];
+
+const DISAPPEAR_MS = { '6h': 6 * 60 * 60 * 1000, '1d': 24 * 60 * 60 * 1000, '7d': 7 * 24 * 60 * 60 * 1000 };
+
+export function listenDisappearing(chatId, callback) {
+  return onValue(ref(db, 'chats/' + chatId + '/disappearAfter'), snap => callback(snap.val() || 'off'));
+}
+
+export async function setDisappearing(chatId, mode) {
+  if (!['off', 'seen', '6h', '1d', '7d'].includes(mode)) throw new Error('अमान्य विकल्प');
+  await set(ref(db, 'chats/' + chatId + '/disappearAfter'), mode);
+}
+
+export async function editMessage(chatId, messageId, text) {
+  const clean = String(text || '').trim();
+  if (!clean) throw new Error('खाली संदेश सेव नहीं किया जा सकता।');
+  await update(ref(db, 'chats/' + chatId + '/messages/' + messageId), {
+    text: clean, edited: true, editedAt: serverTimestamp(),
+  });
+}
+
+// Each message stores the selected mode at send time. Timers run while either
+// app instance is connected; expired messages are also removed when an app
+// next opens and receives the conversation snapshot.
+export function scheduleDisappearingCleanup(chatId, messages = []) {
+  const timers = [];
+  for (const message of messages) {
+    const mode = message.expireAfter || 'off';
+    if (mode === 'off') continue;
+    let dueAt = null;
+    if (mode === 'seen') {
+      if (message.seen) dueAt = Number(message.seenAt) || Date.now();
+    } else if (DISAPPEAR_MS[mode] && Number(message.createdAt)) {
+      dueAt = Number(message.createdAt) + DISAPPEAR_MS[mode];
+    }
+    if (dueAt === null) continue;
+    const delay = Math.max(0, dueAt - Date.now());
+    timers.push(setTimeout(() => deleteMessageForEveryone(chatId, message.id).catch(() => {}), Math.min(delay, 2147483000)));
+  }
+  return () => timers.forEach(clearTimeout);
+}
 
 export async function deleteMessageForEveryone(chatId, messageId) {
   await set(ref(db, `chats/${chatId}/messages/${messageId}`), null);
