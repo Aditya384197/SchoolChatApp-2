@@ -828,7 +828,7 @@ function Chat({ me, user, onBack, onStartVoiceCall, callBusy, onGoPrivacy }) {
           <button className="icon" onClick={selectAll} title={t('selectAll')}><CheckSquare size={20} /></button>
           <button className="icon" onClick={copySelected} title={t('copy')}>{copiedTick ? <Check size={20} /> : <Copy size={20} />}</button>
           <button className="icon" onClick={shareSelected} title={t('share')}><Share2 size={20} /></button>
-          {canEditSelected && <button className="icon" onClick={() => { const m = selectedMsgs[0]; setEditingMessage(m); setText(m.text || ''); clearSelection(); setTimeout(() => inputRef.current?.focus(), 40); }} title={t('editMessage')}><Pencil size={19}/></button>}
+          {canEditSelected && <button className="icon" onClick={() => { const m = selectedMsgs[0]; clearChatAttachment(); setEditingMessage(m); setText(m.text || ''); clearSelection(); setTimeout(() => inputRef.current?.focus(), 40); }} title={t('editMessage')}><Pencil size={19}/></button>}
           {selectedIds.size===1&&<button className="icon" onClick={()=>setInfoMessage(selectedMsgs[0])} title={t('messageInfo')}><Info size={20}/></button>}
           <button className="icon" onClick={() => setShowDeleteSheet(true)} title={t('delete')}><Trash2 size={20} /></button>
         </header>
